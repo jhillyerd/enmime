@@ -312,7 +312,9 @@ func fixMangledMediaType(mtype string, sep rune, options ParseOptions) string {
 	}
 
 	parts := stringutil.SplitUnquoted(mtype, sep, '"')
-	mtype = ""
+	// Appending to a string copies all of it, which is quadratic in the number of parameters.
+	var b strings.Builder
+	b.Grow(len(mtype) + len(parts))
 	seen := map[string]bool{}
 	if strings.Contains(parts[0], "=") {
 		// A parameter pair at this position indicates we are missing a content-type.
@@ -392,20 +394,16 @@ func fixMangledMediaType(mtype string, sep rune, options ParseOptions) string {
 			seen[key] = true
 		}
 
-		mtype += p
-
 		// Only terminate with semicolon if not the last parameter and if it doesn't already have a
-		// semicolon.
-		if i != len(parts)-1 && !strings.HasSuffix(mtype, ";") {
+		// semicolon. What was written so far is empty or ends with one, so p alone decides.
+		if i != len(parts)-1 && !strings.HasSuffix(p, ";") {
 			// Remove whitespace between parameter=value and ;
-			mtype = strings.TrimRight(mtype, " \t")
-			mtype += ";"
+			p = strings.TrimRight(p, " \t") + ";"
 		}
+		b.WriteString(p)
 	}
 
-	mtype = strings.TrimSuffix(mtype, ";")
-
-	return mtype
+	return strings.TrimSuffix(b.String(), ";")
 }
 
 // decodeRFC2047Param decodes RFC 2047 encoded words within a single key=value parameter chunk.
