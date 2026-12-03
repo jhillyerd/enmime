@@ -604,7 +604,9 @@ findValueStart:
 		// Convert whole value to RFC2047 if it contains forbidden characters (ASCII > 127)
 		val := value.String()
 		if rfc2047Needed {
-			val = mime.BEncoding.Encode(utf8, val)
+			// The encoded-word carries the literal text, so drop the quoted-pair
+			// escapes; they are not unescaped again once the value is decoded.
+			val = mime.BEncoding.Encode(utf8, unescapeQuotedPairs(val))
 			// RFC 2047 must be quoted
 			quoteIfUnquoted()
 		}
@@ -631,6 +633,26 @@ findValueStart:
 	}
 
 	return param.String(), rest
+}
+
+// unescapeQuotedPairs replaces each backslash-escaped character in s with the character itself.
+func unescapeQuotedPairs(s string) string {
+	if !strings.Contains(s, "\\") {
+		return s
+	}
+
+	var sb strings.Builder
+	escaped := false
+	for _, r := range s {
+		if r == '\\' && !escaped {
+			escaped = true
+			continue
+		}
+		escaped = false
+		sb.WriteRune(r)
+	}
+
+	return sb.String()
 }
 
 // fixUnquotedSpecials as defined in RFC 2045, section 5.1:
