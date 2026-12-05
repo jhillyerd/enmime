@@ -134,9 +134,21 @@ func EnsureCommaDelimitedAddresses(s string) string {
 					continue
 				}
 				if r == ' ' && !inAngles {
+					// The address ends here. Keep a comment that follows it, as in
+					// "joe@example.com (Joe)", and only add a comma if another address
+					// follows, after the comment.
+					rest := skipCFWS(s[i:])
+					cfws := s[i : len(s)-len(rest)]
+					skipTo = i + len(cfws)
+					if rest == "" || rest[0] == ',' || rest[0] == ';' {
+						// Leave a semicolon to be handled as a separator.
+						inDomain = rest != "" && rest[0] == ';'
+						sb.WriteString(cfws)
+						continue
+					}
 					inDomain = false
-					sb.WriteRune(',')
-					sb.WriteRune(r)
+					sb.WriteString(strings.TrimRight(cfws, " "))
+					sb.WriteString(", ")
 					continue
 				}
 			}

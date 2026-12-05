@@ -125,6 +125,26 @@ func TestCommaDelimitedAddressLists(t *testing.T) {
 			want: "a@example.com,b@example.com",
 		},
 		{
+			have: "a@example.com (A) b@example.com (B)",
+			want: "a@example.com (A), b@example.com (B)",
+		},
+		{
+			have: "a@example.com (A); b@example.com (B)",
+			want: "a@example.com (A), b@example.com (B)",
+		},
+		{
+			have: `a@example.com (A \) b) b@example.com`,
+			want: `a@example.com (A \) b), b@example.com`,
+		},
+		{
+			have: "a@example.com ; b@example.com ;",
+			want: "a@example.com , b@example.com ",
+		},
+		{
+			have: "Team: a@example.com (A) ; b@example.com",
+			want: "Team: a@example.com (A) ;, b@example.com",
+		},
+		{
 			have: `"Joe @ Company" <joe@company.com>;<other@company.com>`,
 			want: `"Joe @ Company" <joe@company.com>,<other@company.com>`,
 		},
