@@ -327,7 +327,7 @@ func TestFixUnquotedSpecials(t *testing.T) {
 		{
 			// Trailing quote without starting quote is considered as part of param text for simplicity
 			input: `application/msword;name=15管理.doc"`,
-			want:  `application/msword;name="=?utf-8?b?MTXnrqHnkIYuZG9jXCI=?="`,
+			want:  `application/msword;name="=?utf-8?b?MTXnrqHnkIYuZG9jIg==?="`,
 		},
 		{
 			// Invalid UTF-8 sequence does not cause any fatal error
@@ -418,6 +418,18 @@ func TestParseMediaType(t *testing.T) {
 		mtype  string            // Expected media type returned.
 		params map[string]string // Expected params returned.
 	}{
+		{
+			label:  "quoted 8bit value with escaped quote",
+			input:  `attachment; filename="é\"b.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6kiYi50eHQ=?="},
+		},
+		{
+			label:  "quoted 8bit value with escaped backslash",
+			input:  `attachment; filename="é\\b.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcYi50eHQ=?="},
+		},
 		{
 			label:  "basic filename",
 			input:  "text/html; name=index.html",
