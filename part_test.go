@@ -1737,6 +1737,42 @@ func buildDeepMessage(depth int) string {
 	return b.String()
 }
 
+func TestReadEnvelopeNestedLongLines(t *testing.T) {
+	body := strings.Repeat("x", 3*4096+1) +
+		"\r--B0\r\n --B1\n--B2x\r\n\r\n\n\r\r\nend"
+	for _, depth := range []int{3, 5} {
+		t.Run(fmt.Sprintf("depth=%d", depth), func(t *testing.T) {
+			message := strings.Replace(buildDeepMessage(depth), "body", body, 1)
+			envelope, err := enmime.ReadEnvelope(strings.NewReader(message))
+			require.NoError(t, err)
+			assert.Empty(t, envelope.Errors)
+			assert.Equal(t, body, envelope.Text)
+			assert.Equal(t, depth, countParts(envelope.Root))
+		})
+	}
+}
+
+func BenchmarkReadEnvelopeDeepMultipart(b *testing.B) {
+	body := strings.Repeat("x", 1<<20)
+	for _, depth := range []int{256, 1024} {
+		b.Run(fmt.Sprintf("depth=%d", depth), func(b *testing.B) {
+			message := strings.Replace(buildDeepMessage(depth), "body", body, 1)
+			b.SetBytes(int64(len(message)))
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				envelope, err := enmime.ReadEnvelope(strings.NewReader(message))
+				if err != nil {
+					b.Fatal(err)
+				}
+				if envelope.Text != body || len(envelope.Errors) != 0 {
+					b.Fatal("unexpected text or parse errors")
+				}
+			}
+		})
+	}
+}
+
 func TestMaxMIMEDepth(t *testing.T) {
 	t.Run("message at limit parses", func(t *testing.T) {
 		parser := enmime.NewParser(enmime.MaxMIMEDepth(5))
