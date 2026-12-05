@@ -178,6 +178,29 @@ func TestParseAddressListResult(t *testing.T) {
 			"Undisclosed recipients:; a@example.com",
 			[]*mail.Address{{Name: "", Address: "a@example.com"}},
 		},
+		{
+			// A comment after an address stays with that address
+			"john@example.com (John Doe); jane@example.com (Jane Doe)",
+			[]*mail.Address{
+				{Name: "John Doe", Address: "john@example.com"},
+				{Name: "Jane Doe", Address: "jane@example.com"},
+			},
+		},
+		{
+			"john@example.com (John Doe) jane@example.com",
+			[]*mail.Address{
+				{Name: "John Doe", Address: "john@example.com"},
+				{Name: "", Address: "jane@example.com"},
+			},
+		},
+		{
+			// Whitespace before a semicolon separator
+			"John Doe <john@example.com> ; Jane Doe <jane@example.com> ;",
+			[]*mail.Address{
+				{Name: "John Doe", Address: "john@example.com"},
+				{Name: "Jane Doe", Address: "jane@example.com"},
+			},
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.input, func(t *testing.T) {
