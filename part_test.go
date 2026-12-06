@@ -1793,6 +1793,32 @@ func TestFilenameQuotedPairs(t *testing.T) {
 			`attachment; filename*=utf-8''%C3%A9%5Cb.txt`,
 			`é\b.txt`,
 		},
+		{
+			"Q-encoded word keeps a lone backslash in its surface",
+			`attachment; filename="=?utf-8?Q?=C3=A9\/x.txt?="`,
+			`é\/x.txt`,
+		},
+		{
+			"Q-encoded word surface with escaped backslashes",
+			`attachment; filename="=?utf-8?q?a\\b\\@c=C3=A9.txt?="`,
+			`a\b\@cé.txt`,
+		},
+		{
+			"unquoted encoded word carrying a quote",
+			`attachment; filename==?utf-8?B?aGIi?=`,
+			`hb"`,
+		},
+		{
+			"non-breaking space between encoded words is kept",
+			"attachment; filename=\"=?UTF-8?Q?foo?=\u00a0=?UTF-8?Q?bar=5Cx.txt?=\"",
+			"foo\u00a0bar\\x.txt",
+		},
+		{
+			// The line-split form of an encoded whole pair reads the same: header text.
+			"encoded whole pair split over adjacent words",
+			`attachment; =?UTF-8?Q?filename=3D?= =?UTF-8?Q?=C3=A9=5C=2Fx.txt?=`,
+			`é/x.txt`,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

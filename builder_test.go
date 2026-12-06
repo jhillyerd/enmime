@@ -610,6 +610,8 @@ func TestBuilderAttachmentNameRoundTrip(t *testing.T) {
 		"é\\@b.txt",
 		"é/dev/foo.txt",
 		"C:\\dev\\é.txt",
+		// Mostly ASCII, so the Builder Q-encodes it; its surface then holds backslashes.
+		"a\\b\\c\\d\\e\\f\\g\\@é.txt",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, err := enmime.Builder().

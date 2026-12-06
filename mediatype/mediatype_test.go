@@ -557,6 +557,60 @@ func TestParseMediaType(t *testing.T) {
 			params: map[string]string{"filename": "=?utf-8?b?w6kiYi50eHQ=?="}, // é"b.txt
 		},
 		{
+			// The same word, split over two adjacent encoded words as RFC 2047 section 6.2 has
+			// long text split, reads the same: the value is header text, and its \/ is an escape.
+			label:  "encoded whole pair split over adjacent words",
+			input:  `attachment; =?UTF-8?Q?filename=3D?= =?UTF-8?Q?=C3=A9=5C=2Fx.txt?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6kveC50eHQ=?="}, // é/x.txt
+		},
+		{
+			// Go's Q encoder leaves a backslash in a word's surface. Inside the quoted-string the
+			// parser would read \/ as an escape before the final decode, so the word's text is
+			// carried in a B-encoded word (é\/x.txt).
+			label:  "Q-encoded word with a lone backslash in its surface",
+			input:  `attachment; filename="=?utf-8?Q?=C3=A9\/x.txt?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcL3gudHh0?="},
+		},
+		{
+			label:  "unquoted Q-encoded word with a lone backslash in its surface",
+			input:  `attachment; filename==?utf-8?Q?=C3=A9\/x.txt?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcL3gudHh0?="},
+		},
+		{
+			// A correct encoder escapes the backslashes and quotes of the surface, as Go's
+			// mime.FormatMediaType does; those escapes are undone before the text is carried on
+			// (a\b\@cé.txt).
+			label:  "Q-encoded word with escaped backslashes in its surface",
+			input:  `attachment; filename="=?utf-8?q?a\\b\\@c=C3=A9.txt?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?YVxiXEBjw6kudHh0?="},
+		},
+		{
+			label:  "Q-encoded word with an escaped quote in its surface",
+			input:  `attachment; filename="=?utf-8?q?a\"b=C3=A9.txt?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?YSJiw6kudHh0?="}, // a"bé.txt
+		},
+		{
+			// An unquoted value has no quotes for the payload's to break, but the quotes added
+			// around the decoded value would be. The word stays, and is quoted as any value.
+			label:  "unquoted encoded word carrying a quote",
+			input:  `attachment; filename==?utf-8?B?aGIi?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?B?aGIi?="}, // hb"
+		},
+		{
+			// Only linear whitespace is dropped between adjacent encoded words; a non-breaking
+			// space is text, as in Go's decoder (foo\u00a0bar\x.txt).
+			label:  "non-breaking space between encoded words",
+			input:  "attachment; filename=\"=?UTF-8?Q?foo?=\u00a0=?UTF-8?Q?bar=5Cx.txt?=\"",
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?Zm9vwqBiYXJceC50eHQ=?="},
+		},
+		{
 			label:  "basic filename",
 			input:  "text/html; name=index.html",
 			mtype:  "text/html",
