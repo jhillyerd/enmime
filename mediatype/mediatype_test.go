@@ -467,6 +467,21 @@ func TestParseMediaType(t *testing.T) {
 			params: map[string]string{"filename": "=?utf-8?b?w6lcZGV2XGZvby50eHQ=?="},
 		},
 		{
+			// An escaped backslash followed by an escaped special consumes both bytes of
+			// each pair, so the second backslash stays literal.
+			label:  "quoted 8bit value with escaped backslash before special",
+			input:  `attachment; filename="é\\@b.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcQGIudHh0?="},
+		},
+		{
+			// Slash is a tspecial, so it is escaped by consumeParam and unescaped here.
+			label:  "quoted 8bit value with escaped slash",
+			input:  `attachment; filename="é\/x.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6kveC50eHQ=?="},
+		},
+		{
 			label:  "basic filename",
 			input:  "text/html; name=index.html",
 			mtype:  "text/html",

@@ -648,6 +648,10 @@ func unescapeQuotedPairs(s string) string {
 	clean := strings.Builder{}
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\\' && i+1 < len(s) && isQuotableSpecial(s[i+1]) {
+			// Consume both bytes of the pair, so that a backslash following an escaped
+			// backslash is not taken as the start of a second pair.
+			clean.WriteByte(s[i+1])
+			i++
 			continue
 		}
 		clean.WriteByte(s[i])
@@ -656,10 +660,11 @@ func unescapeQuotedPairs(s string) string {
 	return clean.String()
 }
 
-// isQuotableSpecial reports whether c is a character that may only appear in a parameter
-// value when escaped or quoted.
+// isQuotableSpecial reports whether c is a tspecial, that is a character that may only
+// appear in a parameter value when escaped or quoted. This is the set that consumeParam
+// quotes, and the set that Go's own media type parser unescapes.
 func isQuotableSpecial(c byte) bool {
-	return strings.IndexByte("()<>@,;:\\\"[]?=", c) >= 0
+	return strings.IndexByte("()<>@,;:\\\"/[]?=", c) >= 0
 }
 
 // fixUnquotedSpecials as defined in RFC 2045, section 5.1:
