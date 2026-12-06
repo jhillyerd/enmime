@@ -1,6 +1,8 @@
 package mediatype
 
 import (
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -176,6 +178,32 @@ func TestFixMangledMediaType(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// fixMangledMediaType must build its result in linear time and memory: appending each parameter
+// to a string copies everything before it, which made headers with many parameters quadratic.
+func TestFixMangledMediaTypeManyParams(t *testing.T) {
+	const n = 10000
+	var sb strings.Builder
+	sb.WriteString("text/plain")
+	for i := range n {
+		fmt.Fprintf(&sb, "; p%05d=v", i)
+	}
+	input := sb.String()
+
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	got := fixMangledMediaType(input, ';', ParseOptions{})
+	runtime.ReadMemStats(&after)
+
+	if got != input {
+		t.Fatalf("got %d bytes, want the %d byte input unchanged", len(got), len(input))
+	}
+	allocated := after.TotalAlloc - before.TotalAlloc
+	if limit := uint64(64 * len(input)); allocated > limit {
+		t.Errorf("allocated %d bytes for a %d byte header, want at most %d", allocated, len(input), limit)
 	}
 }
 
