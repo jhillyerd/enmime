@@ -1723,6 +1723,118 @@ func TestRFC2047FilenameWithQuote(t *testing.T) {
 	}
 }
 
+// TestFilenameQuotedPairs verifies the FileName of a parameter value that needs RFC 2047
+// encoding to pass through the media type parser: the quoted-pair escapes of raw 8bit text are
+// removed, as Go's mime package removes them, while the text of an encoded word is literal and
+// keeps its backslashes. https://github.com/jhillyerd/enmime/pull/447
+func TestFilenameQuotedPairs(t *testing.T) {
+	tests := []struct {
+		name string
+		cd   string
+		want string
+	}{
+		{
+			"8bit name with escaped quote",
+			`attachment; filename="é\"b.txt"`,
+			`é"b.txt`,
+		},
+		{
+			"8bit name with escaped backslash",
+			`attachment; filename="é\\b.txt"`,
+			`é\b.txt`,
+		},
+		{
+			"8bit name with escaped special",
+			`attachment; filename="é\\@b.txt"`,
+			`é\@b.txt`,
+		},
+		{
+			"8bit name with lone backslash before special, as Go's mime reads it",
+			`attachment; filename="é\@b.txt"`,
+			`é@b.txt`,
+		},
+		{
+			"8bit name with escaped slash",
+			`attachment; filename="é\/x.txt"`,
+			`é/x.txt`,
+		},
+		{
+			"8bit unescaped Windows path keeps its backslashes",
+			`attachment; filename="é\dev\foo.txt"`,
+			`é\dev\foo.txt`,
+		},
+		{
+			"encoded word keeps the backslash in its text",
+			`attachment; filename="=?utf-8?B?w6lcL3gudHh0?="`,
+			`é\/x.txt`,
+		},
+		{
+			"literal backslash before encoded word",
+			`attachment; filename="raw\dev=?utf-8?B?w6lcL3gudHh0?="`,
+			`raw\devé\/x.txt`,
+		},
+		{
+			"8bit text before encoded word",
+			`attachment; filename="pré=?utf-8?B?XEJmLnR4dA==?="`,
+			`pré\Bf.txt`,
+		},
+		{
+			"encoded whole pair with backslash in value",
+			`attachment; =?UTF-8?Q?filename=3DC:=5Cfile.txt?=`,
+			`C:\file.txt`,
+		},
+		{
+			"encoded whole pair with 8bit escaped quote",
+			`attachment; =?UTF-8?Q?filename=3D=22=C3=A9=5C=22b.txt=22?=`,
+			`é"b.txt`,
+		},
+		{
+			"RFC 2231 name is the reference",
+			`attachment; filename*=utf-8''%C3%A9%5Cb.txt`,
+			`é\b.txt`,
+		},
+		{
+			"Q-encoded word keeps a lone backslash in its surface",
+			`attachment; filename="=?utf-8?Q?=C3=A9\/x.txt?="`,
+			`é\/x.txt`,
+		},
+		{
+			"Q-encoded word surface with escaped backslashes",
+			`attachment; filename="=?utf-8?q?a\\b\\@c=C3=A9.txt?="`,
+			`a\b\@cé.txt`,
+		},
+		{
+			"unquoted encoded word carrying a quote",
+			`attachment; filename==?utf-8?B?aGIi?=`,
+			`hb"`,
+		},
+		{
+			"non-breaking space between encoded words is kept",
+			"attachment; filename=\"=?UTF-8?Q?foo?=\u00a0=?UTF-8?Q?bar=5Cx.txt?=\"",
+			"foo\u00a0bar\\x.txt",
+		},
+		{
+			// The line-split form of an encoded whole pair reads the same: header text.
+			"encoded whole pair split over adjacent words",
+			`attachment; =?UTF-8?Q?filename=3D?= =?UTF-8?Q?=C3=A9=5C=2Fx.txt?=`,
+			`é/x.txt`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := strings.NewReader("Content-Type: application/octet-stream\r\nContent-Disposition: " +
+				tc.cd + "\r\n\r\nbody")
+			root, err := enmime.ReadParts(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if root.FileName != tc.want {
+				t.Errorf("FileName got %q, want %q", root.FileName, tc.want)
+			}
+		})
+	}
+}
+
 // buildDeepMessage returns a MIME message nesting depth multipart containers, the root one
 // included, around a single text part.
 func buildDeepMessage(depth int) string {

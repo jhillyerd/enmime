@@ -74,6 +74,12 @@ func RFC2047DecodePair(s string) string {
 		return s
 	}
 
+	return QuotePairValue(s)
+}
+
+// QuotePairValue wraps the value after the first `=` of a key=value parameter in double quotes,
+// unless it is already quoted.
+func QuotePairValue(s string) string {
 	key, value, found := strings.Cut(s, "=")
 	if !found {
 		return s

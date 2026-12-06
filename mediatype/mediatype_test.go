@@ -355,7 +355,7 @@ func TestFixUnquotedSpecials(t *testing.T) {
 		{
 			// Trailing quote without starting quote is considered as part of param text for simplicity
 			input: `application/msword;name=15管理.doc"`,
-			want:  `application/msword;name="=?utf-8?b?MTXnrqHnkIYuZG9jXCI=?="`,
+			want:  `application/msword;name="=?utf-8?b?MTXnrqHnkIYuZG9jIg==?="`,
 		},
 		{
 			// Invalid UTF-8 sequence does not cause any fatal error
@@ -446,6 +446,170 @@ func TestParseMediaType(t *testing.T) {
 		mtype  string            // Expected media type returned.
 		params map[string]string // Expected params returned.
 	}{
+		{
+			label:  "quoted 8bit value with escaped quote",
+			input:  `attachment; filename="é\"b.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6kiYi50eHQ=?="},
+		},
+		{
+			label:  "quoted 8bit value with escaped backslash",
+			input:  `attachment; filename="é\\b.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcYi50eHQ=?="},
+		},
+		{
+			// Literal backslashes, as sent unescaped by MSIE intranet mode, are not escapes
+			// and must survive alongside the non-ASCII text.
+			label:  "quoted 8bit value with unescaped Windows path",
+			input:  `attachment; filename="é\dev\foo.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcZGV2XGZvby50eHQ=?="},
+		},
+		{
+			// An escaped backslash followed by an escaped special consumes both bytes of
+			// each pair, so the second backslash stays literal.
+			label:  "quoted 8bit value with escaped backslash before special",
+			input:  `attachment; filename="é\\@b.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcQGIudHh0?="},
+		},
+		{
+			// Slash is a tspecial, so it is escaped by consumeParam and unescaped here.
+			label:  "quoted 8bit value with escaped slash",
+			input:  `attachment; filename="é\/x.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6kveC50eHQ=?="},
+		},
+		{
+			// Backslashes inside an encoded word are literal text, not quoted-pair escapes,
+			// so the encoded word must survive this pass intact for the final decode.
+			label:  "encoded word carrying a literal backslash before a special",
+			input:  `attachment; filename="=?utf-8?B?w6lcL3gudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?B?w6lcL3gudHh0?="},
+		},
+		{
+			label:  "encoded word carrying a literal backslash before a letter",
+			input:  `attachment; filename="=?utf-8?B?w6lcQmYudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?B?w6lcQmYudHh0?="},
+		},
+		{
+			// A literal backslash in the raw text does not make the backslash inside the encoded
+			// word an escape: the raw one stays, the payload is decoded as is (raw\devé\/x.txt).
+			label:  "literal backslash before encoded word carrying one",
+			input:  `attachment; filename="raw\dev=?utf-8?B?w6lcL3gudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": `raw\dev=?utf-8?B?w6lcL3gudHh0?=`},
+		},
+		{
+			// Raw 8bit text forces the value through consumeParam's RFC 2047 encoding, which
+			// must decode the encoded word itself rather than wrap it in the new encoded word
+			// (pré\Bf.txt).
+			label:  "8bit text before encoded word carrying a backslash",
+			input:  `attachment; filename="pré=?utf-8?B?XEJmLnR4dA==?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?cHLDqVxCZi50eHQ=?="},
+		},
+		{
+			// Same, with a quote in the payload: it ends up inside the new encoded word, where it
+			// cannot break the quoting of the parameter (préhi").
+			label:  "8bit text before encoded word carrying a quote",
+			input:  `attachment; filename="pré=?utf-8?B?aGIi?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?cHLDqWhiIg==?="},
+		},
+		{
+			// Adjacent encoded words are joined without the space between them, as the final
+			// decode would join them (Hié\/x.txt).
+			label:  "encoded word before encoded word carrying a backslash",
+			input:  `attachment; filename="=?utf-8?B?SGk=?= =?utf-8?B?w6lcL3gudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "Hi=?utf-8?B?w6lcL3gudHh0?="},
+		},
+		{
+			label:  "unquoted encoded word carrying a backslash",
+			input:  `attachment; filename==?utf-8?B?w6lcL3gudHh0?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?B?w6lcL3gudHh0?="},
+		},
+		{
+			// An escaped backslash in the raw text decodes to one, and the payload keeps its own
+			// (é\é\/x.txt).
+			label:  "escaped backslash before encoded word carrying one",
+			input:  `attachment; filename="é\\=?utf-8?B?w6lcL3gudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcw6lcL3gudHh0?="},
+		},
+		{
+			// A word standing for the whole pair is decoded whatever its text, as it is the
+			// parameter's structure. The value is then raw text, with its quoted pairs (C:\file.txt).
+			label:  "encoded whole pair with backslash in value",
+			input:  `attachment; =?UTF-8?Q?name=3DC:=5Cfile.txt?=`,
+			mtype:  "attachment",
+			params: map[string]string{"name": `C:\file.txt`},
+		},
+		{
+			label:  "encoded whole pair with 8bit quoted value",
+			input:  `attachment; =?UTF-8?Q?filename=3D=22=C3=A9=5C=22b.txt=22?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6kiYi50eHQ=?="}, // é"b.txt
+		},
+		{
+			// The same word, split over two adjacent encoded words as RFC 2047 section 6.2 has
+			// long text split, reads the same: the value is header text, and its \/ is an escape.
+			label:  "encoded whole pair split over adjacent words",
+			input:  `attachment; =?UTF-8?Q?filename=3D?= =?UTF-8?Q?=C3=A9=5C=2Fx.txt?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6kveC50eHQ=?="}, // é/x.txt
+		},
+		{
+			// Go's Q encoder leaves a backslash in a word's surface. Inside the quoted-string the
+			// parser would read \/ as an escape before the final decode, so the word's text is
+			// carried in a B-encoded word (é\/x.txt).
+			label:  "Q-encoded word with a lone backslash in its surface",
+			input:  `attachment; filename="=?utf-8?Q?=C3=A9\/x.txt?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcL3gudHh0?="},
+		},
+		{
+			label:  "unquoted Q-encoded word with a lone backslash in its surface",
+			input:  `attachment; filename==?utf-8?Q?=C3=A9\/x.txt?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcL3gudHh0?="},
+		},
+		{
+			// A correct encoder escapes the backslashes and quotes of the surface, as Go's
+			// mime.FormatMediaType does; those escapes are undone before the text is carried on
+			// (a\b\@cé.txt).
+			label:  "Q-encoded word with escaped backslashes in its surface",
+			input:  `attachment; filename="=?utf-8?q?a\\b\\@c=C3=A9.txt?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?YVxiXEBjw6kudHh0?="},
+		},
+		{
+			label:  "Q-encoded word with an escaped quote in its surface",
+			input:  `attachment; filename="=?utf-8?q?a\"b=C3=A9.txt?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?YSJiw6kudHh0?="}, // a"bé.txt
+		},
+		{
+			// An unquoted value has no quotes for the payload's to break, but the quotes added
+			// around the decoded value would be. The word stays, and is quoted as any value.
+			label:  "unquoted encoded word carrying a quote",
+			input:  `attachment; filename==?utf-8?B?aGIi?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?B?aGIi?="}, // hb"
+		},
+		{
+			// Only linear whitespace is dropped between adjacent encoded words; a non-breaking
+			// space is text, as in Go's decoder (foo\u00a0bar\x.txt).
+			label:  "non-breaking space between encoded words",
+			input:  "attachment; filename=\"=?UTF-8?Q?foo?=\u00a0=?UTF-8?Q?bar=5Cx.txt?=\"",
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?Zm9vwqBiYXJceC50eHQ=?="},
+		},
 		{
 			label:  "basic filename",
 			input:  "text/html; name=index.html",
