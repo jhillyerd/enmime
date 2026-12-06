@@ -635,24 +635,31 @@ findValueStart:
 	return param.String(), rest
 }
 
-// unescapeQuotedPairs replaces each backslash-escaped character in s with the character itself.
+// unescapeQuotedPairs drops the backslash of each quoted-pair escape in s, so that the
+// encoded-word carries the literal text. Only escapes of characters that must be quoted
+// (RFC 2045 tspecials plus the backslash itself) are removed; a backslash before any other
+// character is kept, because it was a literal one. Go's own media type parser applies the
+// same rule, since MSIE sends unescaped Windows paths such as "C:\dev\go\foo.txt".
 func unescapeQuotedPairs(s string) string {
 	if !strings.Contains(s, "\\") {
 		return s
 	}
 
-	var sb strings.Builder
-	escaped := false
-	for _, r := range s {
-		if r == '\\' && !escaped {
-			escaped = true
+	clean := strings.Builder{}
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) && isQuotableSpecial(s[i+1]) {
 			continue
 		}
-		escaped = false
-		sb.WriteRune(r)
+		clean.WriteByte(s[i])
 	}
 
-	return sb.String()
+	return clean.String()
+}
+
+// isQuotableSpecial reports whether c is a character that may only appear in a parameter
+// value when escaped or quoted.
+func isQuotableSpecial(c byte) bool {
+	return strings.IndexByte("()<>@,;:\\\"[]?=", c) >= 0
 }
 
 // fixUnquotedSpecials as defined in RFC 2045, section 5.1:

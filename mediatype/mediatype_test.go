@@ -459,6 +459,14 @@ func TestParseMediaType(t *testing.T) {
 			params: map[string]string{"filename": "=?utf-8?b?w6lcYi50eHQ=?="},
 		},
 		{
+			// Literal backslashes, as sent unescaped by MSIE intranet mode, are not escapes
+			// and must survive alongside the non-ASCII text.
+			label:  "quoted 8bit value with unescaped Windows path",
+			input:  `attachment; filename="é\dev\foo.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcZGV2XGZvby50eHQ=?="},
+		},
+		{
 			label:  "basic filename",
 			input:  "text/html; name=index.html",
 			mtype:  "text/html",
