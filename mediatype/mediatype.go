@@ -425,6 +425,13 @@ func decodeRFC2047Param(p string) string {
 	if strings.Contains(p, `"`) && strings.Count(decoded, `"`) > strings.Count(p, `"`) {
 		return p
 	}
+	// A backslash in decoded text is literal, but a later pass over the header treats a
+	// backslash before a special character as a quoted-pair escape and drops it. Leaving the
+	// encoded word intact keeps the backslash out of that pass; it is restored by the final
+	// decode, which takes the text straight from the encoded payload.
+	if !strings.Contains(p, `\`) && strings.Contains(decoded, `\`) {
+		return p
+	}
 	return decoded
 }
 

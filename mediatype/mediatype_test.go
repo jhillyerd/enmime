@@ -482,6 +482,20 @@ func TestParseMediaType(t *testing.T) {
 			params: map[string]string{"filename": "=?utf-8?b?w6kveC50eHQ=?="},
 		},
 		{
+			// Backslashes inside an encoded word are literal text, not quoted-pair escapes,
+			// so the encoded word must survive this pass intact for the final decode.
+			label:  "encoded word carrying a literal backslash before a special",
+			input:  `attachment; filename="=?utf-8?B?w6lcL3gudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?B?w6lcL3gudHh0?="},
+		},
+		{
+			label:  "encoded word carrying a literal backslash before a letter",
+			input:  `attachment; filename="=?utf-8?B?w6lcQmYudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?B?w6lcQmYudHh0?="},
+		},
+		{
 			label:  "basic filename",
 			input:  "text/html; name=index.html",
 			mtype:  "text/html",
