@@ -408,31 +408,154 @@ func fixMangledMediaType(mtype string, sep rune, options ParseOptions) string {
 
 // decodeRFC2047Param decodes RFC 2047 encoded words within a single key=value parameter chunk.
 //
-// Decoding is abandoned when the encoded payload would introduce additional double-quote
-// characters into the chunk: an encoded word inside a quoted-string that decodes to a value
-// containing " would break the quoting structure of the parameter (and confuse
-// fixUnescapedQuotes into extending the value across unrelated parameters). Leaving the
-// encoded word intact keeps the header syntax well-formed; the encoded word is decoded later,
-// after the header has been split into parameters, by coding.DecodeExtHeader.
+// The text of an encoded word is literal, but once it is in the quoted-string, the passes that
+// follow read it as header syntax: a double quote would end the quoted-string it sits in (and
+// confuse fixUnescapedQuotes into extending the value across unrelated parameters), and
+// consumeParam would take a backslash for a quoted-pair escape and drop it when it RFC
+// 2047-encodes the value. So a word inside the value is left in place when its text contains
+// either. A word left in place keeps the header syntax well-formed; it is decoded later, after
+// the header has been split into parameters, by coding.DecodeExtHeader in setupContentHeaders.
+// An encoded word standing for the parameter name or for a whole name=value pair is always
+// decoded, as the chunk could not be split into name and value otherwise.
 //
 // https://github.com/jhillyerd/enmime/issues/384
 func decodeRFC2047Param(p string) string {
 	decoded := coding.RFC2047DecodePair(p)
-	// When the chunk has no literal quotes, decoding is free to introduce the structural
-	// quotes it adds itself (e.g. an encoded word standing in for an entire key=value pair).
-	// Once literal quotes are present, extra quotes in the decoded text must come from the
-	// encoded payload itself and indicate a quoting hazard.
-	if strings.Contains(p, `"`) && strings.Count(decoded, `"`) > strings.Count(p, `"`) {
+	// A word can only need keeping if decoding brought a backslash, or a double quote into a
+	// chunk that is already quoted. The quotes RFC2047DecodePair adds itself are not counted.
+	looseQuote := strings.Contains(p, `"`) && strings.Count(decoded, `"`) > strings.Count(p, `"`)
+	if !looseQuote && !strings.Contains(decoded, `\`) {
+		return decoded
+	}
+	return decodeRFC2047Words(p, decoded)
+}
+
+// decodeRFC2047Words decodes the encoded words of parameter chunk p one at a time, leaving a
+// word in place as described in decodeRFC2047Param. fallback is the result of decoding the
+// chunk whole, for when no word needs keeping after all.
+func decodeRFC2047Words(p, fallback string) string {
+	segs := splitEncodedWords(p)
+	// Encoded words before the first text that is not whitespace are the chunk's structure.
+	structural, keep := true, false
+	quoted := strings.Contains(p, `"`)
+	for i := range segs {
+		if !segs[i].word {
+			structural = structural && strings.TrimSpace(segs[i].text) == ""
+			continue
+		}
+		switch {
+		case strings.Contains(segs[i].decoded, `"`) && (quoted || !structural):
+			// The quote would be loose in the chunk. A structural word may bring the quotes
+			// of the value it stands for, but only into a chunk that had none.
+			keep = true
+		case !structural && strings.Contains(segs[i].decoded, `\`):
+			keep = true
+		default:
+			segs[i].decode = true
+		}
+	}
+	if !keep {
+		return fallback
+	}
+
+	var b strings.Builder
+	decoded := false
+	for _, seg := range segs {
+		if seg.decode {
+			b.WriteString(seg.decoded)
+			decoded = true
+			continue
+		}
+		b.WriteString(seg.text)
+	}
+	if !decoded {
 		return p
 	}
-	// A backslash in decoded text is literal, but a later pass over the header treats a
-	// backslash before a special character as a quoted-pair escape and drops it. Leaving the
-	// encoded word intact keeps the backslash out of that pass; it is restored by the final
-	// decode, which takes the text straight from the encoded payload.
-	if !strings.Contains(p, `\`) && strings.Contains(decoded, `\`) {
-		return p
+	return coding.QuotePairValue(b.String())
+}
+
+// encodedWordSegment is one piece of a header string as split by splitEncodedWords: a run of
+// text, or an encoded word with its decoded text.
+type encodedWordSegment struct {
+	text    string // the text, or the encoded word itself
+	decoded string // the decoded text of the encoded word
+
+	word   bool
+	decode bool // set by decodeRFC2047Words: decode in place, not leave for the final decode
+}
+
+// encodedWordRe matches a well-formed RFC 2047 encoded word at the start of a string. The word
+// ends at the first "?=", as in Go's mime.WordDecoder.
+var encodedWordRe = regexp.MustCompile(`^=\?[^?\s]+\?[bBqQ]\?[^?\s]*\?=`)
+
+// splitEncodedWords splits s into runs of text and encoded words. Only an encoded word that
+// decodes counts as one; anything else is text. Whitespace between two encoded words is not
+// returned, as decoders join adjacent words, and the "=" of a quoted pair ("\=") cannot open a
+// word.
+func splitEncodedWords(s string) []encodedWordSegment {
+	if !strings.Contains(s, "=?") {
+		return []encodedWordSegment{{text: s}}
 	}
-	return decoded
+
+	var segs []encodedWordSegment
+	start := 0 // start of the current run of text
+	lastWord := false
+	for i := 0; i < len(s); {
+		switch {
+		case s[i] == '\\' && i+1 < len(s) && isQuotableSpecial(s[i+1]):
+			// A quoted pair. Its escaped "=" cannot open an encoded word.
+			i += 2
+			continue
+		case s[i] == '=' && strings.HasPrefix(s[i:], "=?"):
+			m := encodedWordRe.FindString(s[i:])
+			decoded := ""
+			if m != "" {
+				decoded = coding.RFC2047Decode(m)
+			}
+			if m == "" || decoded == m {
+				break // not an encoded word, or not one that decodes
+			}
+			text := s[start:i]
+			if lastWord && strings.TrimSpace(text) == "" {
+				text = ""
+			}
+			if text != "" {
+				segs = append(segs, encodedWordSegment{text: text})
+			}
+			segs = append(segs, encodedWordSegment{text: m, decoded: decoded, word: true})
+			start = i + len(m)
+			i = start
+			lastWord = true
+			continue
+		}
+		i++
+	}
+	if rest := s[start:]; rest != "" {
+		segs = append(segs, encodedWordSegment{text: rest})
+	}
+	return segs
+}
+
+// literalValue returns the text that the value built by consumeParam stands for, for an RFC 2047
+// encoded word to carry. A backslash before a special character is a quoted-pair escape and is
+// dropped, as Go's mime package drops it; any other backslash is literal. An encoded word in the
+// value stands for its decoded text, taken as is: the word carries literal text, not
+// quoted-string syntax.
+func literalValue(s string) string {
+	segs := splitEncodedWords(s)
+	if len(segs) < 2 {
+		return unescapeQuotedPairs(s)
+	}
+
+	var b strings.Builder
+	for _, seg := range segs {
+		if seg.word {
+			b.WriteString(seg.decoded)
+			continue
+		}
+		b.WriteString(unescapeQuotedPairs(seg.text))
+	}
+	return b.String()
 }
 
 // consumeParam takes the the parameter part of a Content-Type header, returns a clean version of
@@ -611,9 +734,9 @@ findValueStart:
 		// Convert whole value to RFC2047 if it contains forbidden characters (ASCII > 127)
 		val := value.String()
 		if rfc2047Needed {
-			// The encoded-word carries the literal text, so drop the quoted-pair
-			// escapes; they are not unescaped again once the value is decoded.
-			val = mime.BEncoding.Encode(utf8, unescapeQuotedPairs(val))
+			// The encoded word carries the literal text the value stands for; that text is
+			// not unescaped or decoded again.
+			val = mime.BEncoding.Encode(utf8, literalValue(val))
 			// RFC 2047 must be quoted
 			quoteIfUnquoted()
 		}

@@ -496,6 +496,67 @@ func TestParseMediaType(t *testing.T) {
 			params: map[string]string{"filename": "=?utf-8?B?w6lcQmYudHh0?="},
 		},
 		{
+			// A literal backslash in the raw text does not make the backslash inside the encoded
+			// word an escape: the raw one stays, the payload is decoded as is (raw\devé\/x.txt).
+			label:  "literal backslash before encoded word carrying one",
+			input:  `attachment; filename="raw\dev=?utf-8?B?w6lcL3gudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": `raw\dev=?utf-8?B?w6lcL3gudHh0?=`},
+		},
+		{
+			// Raw 8bit text forces the value through consumeParam's RFC 2047 encoding, which
+			// must decode the encoded word itself rather than wrap it in the new encoded word
+			// (pré\Bf.txt).
+			label:  "8bit text before encoded word carrying a backslash",
+			input:  `attachment; filename="pré=?utf-8?B?XEJmLnR4dA==?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?cHLDqVxCZi50eHQ=?="},
+		},
+		{
+			// Same, with a quote in the payload: it ends up inside the new encoded word, where it
+			// cannot break the quoting of the parameter (préhi").
+			label:  "8bit text before encoded word carrying a quote",
+			input:  `attachment; filename="pré=?utf-8?B?aGIi?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?cHLDqWhiIg==?="},
+		},
+		{
+			// Adjacent encoded words are joined without the space between them, as the final
+			// decode would join them (Hié\/x.txt).
+			label:  "encoded word before encoded word carrying a backslash",
+			input:  `attachment; filename="=?utf-8?B?SGk=?= =?utf-8?B?w6lcL3gudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "Hi=?utf-8?B?w6lcL3gudHh0?="},
+		},
+		{
+			label:  "unquoted encoded word carrying a backslash",
+			input:  `attachment; filename==?utf-8?B?w6lcL3gudHh0?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?B?w6lcL3gudHh0?="},
+		},
+		{
+			// An escaped backslash in the raw text decodes to one, and the payload keeps its own
+			// (é\é\/x.txt).
+			label:  "escaped backslash before encoded word carrying one",
+			input:  `attachment; filename="é\\=?utf-8?B?w6lcL3gudHh0?="`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6lcw6lcL3gudHh0?="},
+		},
+		{
+			// A word standing for the whole pair is decoded whatever its text, as it is the
+			// parameter's structure. The value is then raw text, with its quoted pairs (C:\file.txt).
+			label:  "encoded whole pair with backslash in value",
+			input:  `attachment; =?UTF-8?Q?name=3DC:=5Cfile.txt?=`,
+			mtype:  "attachment",
+			params: map[string]string{"name": `C:\file.txt`},
+		},
+		{
+			label:  "encoded whole pair with 8bit quoted value",
+			input:  `attachment; =?UTF-8?Q?filename=3D=22=C3=A9=5C=22b.txt=22?=`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "=?utf-8?b?w6kiYi50eHQ=?="}, // é"b.txt
+		},
+		{
 			label:  "basic filename",
 			input:  "text/html; name=index.html",
 			mtype:  "text/html",

@@ -600,6 +600,41 @@ func TestBuilderAddAttachment(t *testing.T) {
 	test.DiffStrings(t, gotTypes, wantTypes)
 }
 
+// TestBuilderAttachmentNameRoundTrip checks that an attachment name containing quotes,
+// backslashes or specials survives the Builder's encoding and ReadEnvelope.
+func TestBuilderAttachmentNameRoundTrip(t *testing.T) {
+	for _, name := range []string{
+		"plain.txt",
+		"é\"b.txt",
+		"é\\b.txt",
+		"é\\@b.txt",
+		"é/dev/foo.txt",
+		"C:\\dev\\é.txt",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, err := enmime.Builder().
+				From("Jöhn \"JJ\" Döe", "john@example.com").
+				To("Récipient", "to@example.com").
+				Subject("sübjëct").
+				Text([]byte("héllo")).
+				AddAttachment([]byte("x"), "application/octet-stream", name).
+				Build()
+			require.NoError(t, err)
+
+			buf := bytes.Buffer{}
+			require.NoError(t, root.Encode(&buf))
+			e, err := enmime.ReadEnvelope(bytes.NewReader(buf.Bytes()))
+			require.NoError(t, err)
+			require.Len(t, e.Attachments, 1)
+			assert.Equal(t, name, e.Attachments[0].FileName)
+			from, err := e.AddressList("From")
+			require.NoError(t, err)
+			require.Len(t, from, 1)
+			assert.Equal(t, "Jöhn \"JJ\" Döe", from[0].Name)
+		})
+	}
+}
+
 func TestBuilderAddFileAttachment(t *testing.T) {
 	a := enmime.Builder().AddFileAttachment("zzzDOESNOTEXIST")
 	if a.Error() == nil {
