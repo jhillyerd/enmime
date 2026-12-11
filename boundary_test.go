@@ -3,6 +3,7 @@ package enmime
 import (
 	"bufio"
 	"bytes"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -701,5 +702,49 @@ func TestBoundaryReaderEOFIsSticky(t *testing.T) {
 		if r16 > 2*r8+16 {
 			t.Errorf("%q: %d reads at depth 8, %d at depth 16: want linear growth", input, r8, r16)
 		}
+	}
+}
+
+type wrappedEOFReader struct {
+	data string
+}
+
+func (r *wrappedEOFReader) Read(p []byte) (int, error) {
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	if r.data == "" {
+		return n, fmt.Errorf("source closed: %w", io.EOF)
+	}
+	return n, nil
+}
+
+func TestBoundaryReaderWrappedEOFEndsPart(t *testing.T) {
+	br := newBoundaryReader(bufio.NewReader(&wrappedEOFReader{data: "--b0\r\nunterminated\r\nmore"}), "b0")
+
+	next, err := br.Next()
+	if err != nil || !next {
+		t.Fatalf("Next() = %v, %v; want true, nil", next, err)
+	}
+	got, err := io.ReadAll(br)
+	if err != nil {
+		t.Fatalf("ReadAll() error: %v", err)
+	}
+	if string(got) != "unterminated\r\nmore" {
+		t.Errorf("got %q, want %q", got, "unterminated\r\nmore")
+	}
+	if !br.unbounded {
+		t.Error("unbounded = false, want true")
+	}
+}
+
+func TestBoundaryReaderWrappedEOFWithoutDelimiter(t *testing.T) {
+	br := newBoundaryReader(bufio.NewReader(&wrappedEOFReader{data: "no delimiter here"}), "b0")
+
+	next, err := br.Next()
+	if next {
+		t.Error("Next() = true, want false")
+	}
+	if err != io.EOF {
+		t.Errorf("Next() error = %v, want io.EOF", err)
 	}
 }

@@ -3,12 +3,14 @@ package enmime_test
 import (
 	"encoding/base64"
 	"fmt"
+	"io"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/jhillyerd/enmime/v2"
 	"github.com/jhillyerd/enmime/v2/internal/test"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1931,4 +1933,29 @@ func TestMaxMIMEDepth(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 200, countParts(p))
 	})
+}
+
+func TestIsBase64CorruptInputError(t *testing.T) {
+	corrupt := base64.CorruptInputError(4)
+	testCases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"other error", io.EOF, false},
+		{"bare", corrupt, true},
+		{"pkg errors stack", errors.WithStack(corrupt), true},
+		{"pkg errors wrap", errors.Wrap(corrupt, "decode"), true},
+		{"fmt wrap", fmt.Errorf("decode: %w", corrupt), true},
+		{"double wrap", fmt.Errorf("part: %w", errors.WithStack(corrupt)), true},
+		{"wrapped other", fmt.Errorf("decode: %w", io.ErrUnexpectedEOF), false},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := enmime.IsBase64CorruptInputError(tc.err); got != tc.want {
+				t.Errorf("IsBase64CorruptInputError(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
 }

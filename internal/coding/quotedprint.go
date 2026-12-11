@@ -3,6 +3,7 @@ package coding
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"mime/quotedprintable"
@@ -97,7 +98,7 @@ func (qp *QPCleaner) Read(dest []byte) (n int, err error) {
 			ensureLineLen(2)
 
 			hexBytes, peekErr := qp.in.Peek(2)
-			if peekErr != nil && peekErr != io.EOF {
+			if peekErr != nil && !errors.Is(peekErr, io.EOF) {
 				return 0, peekErr
 			}
 			if validHexBytes(hexBytes) {
@@ -175,7 +176,7 @@ func (qp *QPCleaner) softLineBreakPadding() (int, error) {
 // peekError returns the error of a lookahead, or nil if the input ended or the lookahead did not
 // fit into the buffer, in which case the bytes are not a soft line break.
 func peekError(err error) error {
-	if err == io.EOF || err == bufio.ErrBufferFull {
+	if errors.Is(err, io.EOF) || errors.Is(err, bufio.ErrBufferFull) {
 		return nil
 	}
 	return err

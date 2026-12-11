@@ -3,6 +3,7 @@ package enmime
 import (
 	"bufio"
 	"encoding/base64"
+	"errors"
 	"io"
 	"maps"
 	"mime"
@@ -67,7 +68,7 @@ func (p *Part) encode(writer io.Writer, boundary string) error {
 			// read some data in order to check whether the content is empty
 			p.Content = make([]byte, readChunkSize)
 			n, err := p.ContentReader.Read(p.Content)
-			if err != nil && err != io.EOF {
+			if err != nil && !errors.Is(err, io.EOF) {
 				return err
 			}
 			p.Content = p.Content[:n]
@@ -347,7 +348,7 @@ func (p *Part) encodeContentFromReader(b *bufio.Writer) error {
 		for n < len(chunk) {
 			c, err := p.ContentReader.Read(chunk[n:])
 			if err != nil {
-				if err == io.EOF {
+				if errors.Is(err, io.EOF) {
 					break
 				}
 				return err

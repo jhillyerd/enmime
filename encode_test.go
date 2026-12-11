@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"net/textproto"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -919,5 +921,40 @@ func TestEncodePartBareLineBreaks(t *testing.T) {
 	}
 	if !strings.HasSuffix(b.String(), "\r\n\r\na\nb") {
 		t.Errorf("binary content changed: %q", b.String())
+	}
+}
+
+type wrappedEOFContentReader struct {
+	data []byte
+}
+
+func (r *wrappedEOFContentReader) Read(p []byte) (int, error) {
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, fmt.Errorf("source closed: %w", io.EOF)
+}
+
+func TestEncodePartContentReaderWrappedEOF(t *testing.T) {
+	for _, length := range []int{0, 5, 100} {
+		t.Run(strconv.Itoa(length), func(t *testing.T) {
+			content := bytes.Repeat([]byte("x"), length)
+
+			want := enmime.NewPart("application/zip")
+			want.Content = content
+			wantBuf := &bytes.Buffer{}
+			if err := want.Encode(wantBuf); err != nil {
+				t.Fatal(err)
+			}
+
+			p := enmime.NewPart("application/zip")
+			p.ContentReader = &wrappedEOFContentReader{data: content}
+			gotBuf := &bytes.Buffer{}
+			if err := p.Encode(gotBuf); err != nil {
+				t.Fatalf("Encode() error: %v", err)
+			}
+			if !bytes.Equal(gotBuf.Bytes(), wantBuf.Bytes()) {
+				t.Errorf("got %q, want %q", gotBuf.Bytes(), wantBuf.Bytes())
+			}
+		})
 	}
 }
