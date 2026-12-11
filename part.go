@@ -399,12 +399,8 @@ func (p *Part) parseMediaType(ctype string) (mtype string, params map[string]str
 //
 // It can be used to create ReadPartErrorPolicy functions.
 func IsBase64CorruptInputError(err error) bool {
-	switch errors.Cause(err).(type) {
-	case base64.CorruptInputError:
-		return true
-	default:
-		return false
-	}
+	var corrupt base64.CorruptInputError
+	return errors.As(err, &corrupt)
 }
 
 // base64CorruptInputCheck will avoid fatal failure on corrupt base64 input
@@ -515,7 +511,7 @@ func parseParts(parent *Part, reader *bufio.Reader, partsLeft *int, depth int) e
 	var lastChild *Part
 	for indexPartID := 1; true; indexPartID++ {
 		next, err := br.Next()
-		if err != nil && errors.Cause(err) != io.EOF {
+		if err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
 		if br.unbounded {

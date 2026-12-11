@@ -92,7 +92,7 @@ func (b *boundaryReader) Read(dest []byte) (n int, err error) {
 	for range dest {
 		var cs []byte
 		cs, err = b.r.Peek(1)
-		if err != nil && err != io.EOF {
+		if err != nil && !errors.Is(err, io.EOF) {
 			return 0, errors.WithStack(err)
 		}
 		// Ensure that we can switch on the first byte of 'cs' without panic.
@@ -121,8 +121,8 @@ func (b *boundaryReader) Read(dest []byte) (n int, err error) {
 			if check {
 				var peek []byte
 				peek, err = b.r.Peek(len(b.nlPrefix) + padding + 1)
-				switch err {
-				case nil:
+				switch {
+				case err == nil:
 					// A lone CR is not a line break (RFC 2046 §5.1.1 requires CRLF), so
 					// the bytes after it cannot begin a delimiter.
 					if padding == 2 && peek[1] != '\n' {
@@ -148,7 +148,7 @@ func (b *boundaryReader) Read(dest []byte) (n int, err error) {
 							return 0, errors.WithStack(err)
 						}
 					}
-				case io.EOF:
+				case errors.Is(err, io.EOF):
 					// We have reached the end without finding a boundary,
 					// so we flag the boundary reader to add an error to
 					// the errors slice and write what we have to the buffer.
@@ -206,9 +206,9 @@ func (b *boundaryReader) Next() (bool, error) {
 				line = append(line, segment...)
 			}
 
-			if err == nil || err == io.EOF {
+			if err == nil || errors.Is(err, io.EOF) {
 				break
-			} else if err != bufio.ErrBufferFull || len(segment) == 0 {
+			} else if !errors.Is(err, bufio.ErrBufferFull) || len(segment) == 0 {
 				return false, errors.WithStack(err)
 			}
 		}
@@ -221,14 +221,14 @@ func (b *boundaryReader) Next() (bool, error) {
 			b.finished = true
 			return false, nil
 		}
-		if err != io.EOF && b.isDelimiter(line) {
+		if !errors.Is(err, io.EOF) && b.isDelimiter(line) {
 			// Start of a new part.
 			b.partsRead++
 			b.atPartStart = true
 			b.atEnd = false
 			return true, nil
 		}
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			// Intentionally not wrapping with stack.
 			return false, io.EOF
 		}
