@@ -958,3 +958,51 @@ func TestEncodePartContentReaderWrappedEOF(t *testing.T) {
 		})
 	}
 }
+
+type splitReadContentReader struct {
+	parts [][]byte
+	err   error
+}
+
+func (r *splitReadContentReader) Read(p []byte) (int, error) {
+	n := copy(p, r.parts[0])
+	r.parts = r.parts[1:]
+	if len(r.parts) == 0 {
+		return n, r.err
+	}
+	return n, nil
+}
+
+func TestEncodePartContentReaderEOFWithFinalData(t *testing.T) {
+	content := bytes.Repeat([]byte("ab"), 50)
+	want := enmime.NewPart("application/zip")
+	want.Content = content
+	wantBuf := &bytes.Buffer{}
+	if err := want.Encode(wantBuf); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		err  error
+	}{
+		{"plain EOF", io.EOF},
+		{"wrapped EOF", fmt.Errorf("source closed: %w", io.EOF)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := enmime.NewPart("application/zip")
+			p.ContentReader = &splitReadContentReader{
+				parts: [][]byte{content[:30], content[30:60], content[60:]},
+				err:   tt.err,
+			}
+			gotBuf := &bytes.Buffer{}
+			if err := p.Encode(gotBuf); err != nil {
+				t.Fatalf("Encode() error: %v", err)
+			}
+			if !bytes.Equal(gotBuf.Bytes(), wantBuf.Bytes()) {
+				t.Errorf("got %q, want %q", gotBuf.Bytes(), wantBuf.Bytes())
+			}
+		})
+	}
+}
