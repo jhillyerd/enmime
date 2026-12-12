@@ -8,6 +8,7 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/jhillyerd/enmime/v2"
@@ -202,6 +203,20 @@ func TestEncodePartContentReader(t *testing.T) {
 				t.Errorf("[]byte encode and io.Reader encode produced different results for length %d", contentLength)
 			}
 		}
+	}
+}
+
+func TestEncodePartContentReaderDataWithEOF(t *testing.T) {
+	const content = "hello"
+	p := enmime.NewPart("application/octet-stream")
+	p.ContentReader = iotest.DataErrReader(iotest.OneByteReader(strings.NewReader(content)))
+
+	var encoded bytes.Buffer
+	require.NoError(t, p.Encode(&encoded))
+	decoded, err := enmime.ReadParts(&encoded)
+	require.NoError(t, err)
+	if got := string(decoded.Content); got != content {
+		t.Errorf("decoded content = %q, want %q", got, content)
 	}
 }
 
