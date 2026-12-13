@@ -346,14 +346,13 @@ func (p *Part) encodeContentFromReader(b *bufio.Writer) error {
 		// call read until we get a full chunk / error
 		for n < len(chunk) {
 			c, err := p.ContentReader.Read(chunk[n:])
+			n += c
 			if err != nil {
 				if err == io.EOF {
 					break
 				}
 				return err
 			}
-
-			n += c
 		}
 
 		for i := 0; i < n; i += base64DecodedLineLen {
