@@ -25,9 +25,10 @@ func TestWrapIdentityShort(t *testing.T) {
 	}
 }
 
-func TestWrapIdentityLong(t *testing.T) {
-	want := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	b := stringutil.Wrap(5, want)
+func TestWrapFoldsLongWordAtTheLimit(t *testing.T) {
+	input := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" // 46 chars, no space
+	want := "aaaaa\r\n aaaa\r\n aaaa\r\n aaaa\r\n aaaa\r\n aaaa\r\n aaaa\r\n aaaa\r\n aaaa\r\n aaaa\r\n aaaa\r\n a"
+	b := stringutil.Wrap(5, input)
 	got := string(b)
 
 	if got != want {
