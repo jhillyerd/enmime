@@ -518,6 +518,58 @@ func TestBoundaryReaderBufferBoundaryCross(t *testing.T) {
 	}
 }
 
+func TestBoundaryReaderBulkRead(t *testing.T) {
+	const boundary = "STOP"
+	for _, sourceSize := range []int{32, peekBufferSize} {
+		for _, destSize := range []int{1, 7, 511, peekBufferSize, 2*peekBufferSize + 1} {
+			for split := 1; split < len("\r\n--STOP--"); split++ {
+				name := strconv.Itoa(sourceSize) + "/" + strconv.Itoa(destSize) + "/" + strconv.Itoa(split)
+				t.Run(name, func(t *testing.T) {
+					prefix := "--STOP\r\n"
+					body := strings.Repeat("x", 3*sourceSize-len(prefix)-split)
+					mixed := strings.Repeat("y", 2*sourceSize+1) +
+						"\r--STOP\r\n --STOP\n--STOPx\r\n\r\n\n\r\r\nend"
+					input := prefix + body + "\r\n--STOP\r\n--STOP\r\n" + mixed +
+						"\n--STOP--\r\nepilogue"
+					ir := bufio.NewReaderSize(strings.NewReader(input), sourceSize)
+					br := newBoundaryReader(ir, boundary)
+					for part, want := range []string{body, "", mixed} {
+						next, err := br.Next()
+						if err != nil || !next {
+							t.Fatalf("part %d: Next() = %v, %v", part, next, err)
+						}
+						var got bytes.Buffer
+						dest := make([]byte, destSize)
+						for {
+							n, err := br.Read(dest)
+							got.Write(dest[:n])
+							if err == io.EOF {
+								break
+							}
+							if err != nil || n == 0 {
+								t.Fatalf("Read() = %d, %v", n, err)
+							}
+						}
+						if got.String() != want {
+							t.Fatalf("part %d: content differs: got %d bytes, want %d", part, got.Len(), len(want))
+						}
+						if !br.atEnd || br.atPartStart != (want == "") || br.unbounded {
+							t.Fatalf("part %d: unexpected reader state: %+v", part, br)
+						}
+					}
+					if next, err := br.Next(); next || err != nil {
+						t.Fatalf("Next() = %v, %v, want false, nil", next, err)
+					}
+					rest, err := io.ReadAll(ir)
+					if err != nil || string(rest) != "epilogue" {
+						t.Fatalf("remaining input = %q, %v", rest, err)
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestBoundaryReaderReadErrors(t *testing.T) {
 	// Destination byte slice is shorter than buffer length
 	dest := make([]byte, 1)

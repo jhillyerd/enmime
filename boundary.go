@@ -89,7 +89,7 @@ func (b *boundaryReader) Read(dest []byte) (n int, err error) {
 		return n, io.EOF
 	}
 
-	for range dest {
+	for remaining := len(dest); remaining > 0; remaining-- {
 		var cs []byte
 		cs, err = b.r.Peek(1)
 		if err != nil && err != io.EOF {
@@ -97,6 +97,20 @@ func (b *boundaryReader) Read(dest []byte) (n int, err error) {
 		}
 		// Ensure that we can switch on the first byte of 'cs' without panic.
 		if len(cs) > 0 {
+			if !b.atPartStart && cs[0] != '\r' && cs[0] != '\n' {
+				cs, _ = b.r.Peek(min(b.r.Buffered(), remaining))
+				if i := bytes.IndexByte(cs, '\r'); i >= 0 {
+					cs = cs[:i]
+				}
+				if i := bytes.IndexByte(cs, '\n'); i >= 0 {
+					cs = cs[:i]
+				}
+				_, _ = b.buffer.Write(cs)
+				_, _ = b.r.Discard(len(cs))
+				remaining -= len(cs) - 1
+				continue
+			}
+
 			padding := 1
 			check := false
 
