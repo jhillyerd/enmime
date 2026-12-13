@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net/mail"
@@ -71,7 +72,7 @@ func EnvelopeToMarkdown(w io.Writer, e *enmime.Envelope, name string) error {
 	for _, hkey := range addressHeaders {
 		addrlist, err := e.AddressList(hkey)
 		if err != nil {
-			if err == mail.ErrHeaderNotPresent {
+			if errors.Is(err, mail.ErrHeaderNotPresent) {
 				continue
 			}
 			return err
