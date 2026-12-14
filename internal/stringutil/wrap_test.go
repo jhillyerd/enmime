@@ -4,6 +4,7 @@ import (
 	"mime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/jhillyerd/enmime/v2/internal/stringutil"
 )
@@ -97,6 +98,67 @@ func TestWrapFoldsALongValue(t *testing.T) {
 	}
 	if strings.ReplaceAll(got, "\r\n ", "") != input {
 		t.Error("folding changed the value")
+	}
+}
+
+func TestWrapResumesFoldingAfterAnEncodedWord(t *testing.T) {
+	// The word is protected, but nothing after it is: the plain suffix has no
+	// space, so it used to stay on one line once the fold was blocked.
+	encv := mime.BEncoding.Encode("utf-8", strings.Repeat("é", 20))
+	input := encv + strings.Repeat("a", 2000)
+	got := string(stringutil.Wrap(76, "Subject:_", input, "\r\n"))
+
+	if !strings.Contains(got, encv) {
+		t.Errorf("encoded word was split: got: %q", got)
+	}
+	if n := strings.Count(got, "\r\n "); n < 20 {
+		t.Errorf("the suffix was not folded: %d folds", n)
+	}
+	// The line that holds the word is allowed to overflow: the word is kept
+	// whole, so nothing can be folded inside it.
+	for i, line := range strings.Split(got, "\r\n") {
+		if strings.Contains(line, encv) {
+			continue
+		}
+		if len(line) > 76 {
+			t.Errorf("line %d is %d bytes, want at most 76: got: %q", i, len(line), line)
+		}
+	}
+}
+
+func TestWrapFoldsOnRuneBoundaries(t *testing.T) {
+	// RawContent leaves a value unencoded, so a hard fold meets multi-byte
+	// runes. Unfolding keeps the folded whitespace, so a split rune shows up as
+	// invalid UTF-8.
+	input := "Subject:_" + strings.Repeat("é", 40)
+	got := string(stringutil.Wrap(76, input))
+	unfolded := strings.ReplaceAll(got, "\r\n", "")
+
+	if !utf8.ValidString(unfolded) {
+		t.Errorf("a fold split a rune: got: %q", got)
+	}
+	if !strings.Contains(got, "\r\n ") {
+		t.Errorf("a long value was not folded: got: %q", got)
+	}
+}
+
+func TestWrapFoldsRepeatedOpeners(t *testing.T) {
+	// Each opener is rejected on the same closer. The scan used to advance one
+	// byte per opener, which is quadratic on this value.
+	input := strings.Repeat("=?a", 50_000) + "\n?="
+	got := string(stringutil.Wrap(76, input))
+
+	if strings.ReplaceAll(got, "\r\n ", "") != input {
+		t.Error("folding changed the value")
+	}
+	// A line that already carries the raw LF is not a folded line.
+	for i, line := range strings.Split(got, "\r\n") {
+		if strings.Contains(line, "\n") {
+			continue
+		}
+		if len(line) > 76 {
+			t.Errorf("line %d is %d bytes, want at most 76", i, len(line))
+		}
 	}
 }
 

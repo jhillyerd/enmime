@@ -1,6 +1,9 @@
 package stringutil
 
-import "bytes"
+import (
+	"bytes"
+	"unicode/utf8"
+)
 
 // Wrap builds a byte slice from strs, wrapping on word boundaries before maxLen chars
 func Wrap(maxLen int, strs ...string) []byte {
@@ -54,7 +57,12 @@ func Wrap(maxLen int, strs ...string) []byte {
 			blocked = false
 			continue
 		}
-		if ll >= maxLen && !blocked {
+		if blocked && !wordMask[i] {
+			// The encoded word ended, so folding may resume. A plain suffix
+			// after it used to stay on one line.
+			blocked = false
+		}
+		if ll >= maxLen && !blocked && canFoldAt(input, i) {
 			switch {
 			case ls >= 0:
 				output = append(output, input[lw+1:ls]...)
@@ -70,16 +78,38 @@ func Wrap(maxLen int, strs ...string) []byte {
 				blocked = true
 			case !breakable:
 				// RFC 5322 allows a fold inside a word, so a line with no word
-				// boundary at all still respects maxLen.
-				output = append(output, input[lw+1:i+1]...)
+				// boundary at all still respects maxLen. The cut never splits a
+				// UTF-8 rune, which would leave the value undecodable.
+				cut := foldCut(input, i, lw+1)
+				output = append(output, input[lw+1:cut+1]...)
 				output = append(output, '\r', '\n', ' ')
-				lw = i
-				ll = 1 // Count leading space above
+				lw = cut
+				ll = 1 + i - cut // Count leading space above and bytes past the cut
 			}
 		}
 	}
 
 	return append(output, input[lw+1:]...)
+}
+
+// canFoldAt reports whether a fold may go after input[i]. A fold before the end
+// of a line that already ends in CRLF would add an empty line, which ends the
+// header block, and a fold at the very end adds nothing.
+func canFoldAt(input []byte, i int) bool {
+	if input[i] == '\r' || input[i] == '\n' || i+1 >= len(input) {
+		return false
+	}
+	return input[i+1] != '\r' && input[i+1] != '\n'
+}
+
+// foldCut returns the last byte index, at or before i and not before floor,
+// where a fold keeps every UTF-8 rune whole: the byte after the cut must start
+// a rune.
+func foldCut(input []byte, i, floor int) int {
+	for i > floor && i+1 < len(input) && !utf8.RuneStart(input[i+1]) {
+		i--
+	}
+	return i
 }
 
 // encodedWordMask marks the bytes that end a line which may not be folded
@@ -102,10 +132,12 @@ func encodedWordMask(input []byte) []bool {
 			break
 		}
 		end += open
-		if bytes.ContainsAny(input[open:end+2], " \t\r\n") {
-			// A space ends the word, so this opener is plain text; look for
-			// another opener after it.
-			from = open + 1
+		if w := bytes.IndexAny(input[open:end+2], " \t\r\n"); w >= 0 {
+			// A space ends the word, so this opener is plain text. Every
+			// opener before that space has the same rejected closer, so the
+			// scan resumes after it instead of one byte on, which made a
+			// value of repeated openers quadratic.
+			from = open + w + 1
 			continue
 		}
 		for i := open + 1; i <= end; i++ {
