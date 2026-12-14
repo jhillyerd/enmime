@@ -73,6 +73,41 @@ func TestWrapKeepsEncodedWordWhole(t *testing.T) {
 	}
 }
 
+func TestWrapFoldsPastAnUnclosedOpener(t *testing.T) {
+	// "=?" with no "?=" is plain text, so it may be folded like any word.
+	input := "=?" + strings.Repeat("a", 20)
+	want := "=?" + strings.Repeat("a", 8) + "\r\n " + strings.Repeat("a", 9) + "\r\n aaa"
+	b := stringutil.Wrap(10, input)
+	got := string(b)
+
+	if got != want {
+		t.Errorf("got: %q, want: %q", got, want)
+	}
+}
+
+func TestWrapFoldsALongValue(t *testing.T) {
+	// A megabyte with no space and an unclosed opener used to rescan the whole
+	// prefix at every fold. The fold still has to land and keep every byte.
+	input := "=?" + strings.Repeat("a", 1<<20)
+	b := stringutil.Wrap(76, input)
+	got := string(b)
+
+	if strings.Count(got, "\r\n ") < 10 {
+		t.Errorf("a long value was not folded: %d folds", strings.Count(got, "\r\n "))
+	}
+	if strings.ReplaceAll(got, "\r\n ", "") != input {
+		t.Error("folding changed the value")
+	}
+}
+
+func BenchmarkWrapLongValue(b *testing.B) {
+	input := "=?" + strings.Repeat("a", 1<<20)
+	b.SetBytes(int64(len(input)))
+	for range b.N {
+		stringutil.Wrap(76, input)
+	}
+}
+
 func TestWrap(t *testing.T) {
 	testCases := []struct {
 		input, want string

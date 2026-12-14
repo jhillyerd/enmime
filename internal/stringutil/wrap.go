@@ -25,6 +25,14 @@ func Wrap(maxLen int, strs ...string) []byte {
 	// unbroken line is folded at the limit instead of overflowing.
 	breakable := bytes.ContainsAny(input, " \t")
 
+	// An encoded word is found once, in a forward pass, instead of searching
+	// the whole prefix at every fold. The mask is only needed when the input
+	// has no word boundary to break on.
+	var wordMask []bool
+	if !breakable {
+		wordMask = encodedWordMask(input)
+	}
+
 	ls := -1         // Last seen space index
 	lw := -1         // Last written byte index
 	ll := 0          // Length of current line
@@ -56,7 +64,7 @@ func Wrap(maxLen int, strs ...string) []byte {
 				// Rewind
 				i = lw + 1
 				ls = -1
-			case !breakable && insideEncodedWord(input, i):
+			case !breakable && wordMask[i]:
 				// An RFC 2047 encoded word decodes only as a whole, so it is
 				// never split. Wait for the next space instead.
 				blocked = true
@@ -74,17 +82,36 @@ func Wrap(maxLen int, strs ...string) []byte {
 	return append(output, input[lw+1:]...)
 }
 
-// insideEncodedWord reports whether i sits between the "=?" and "?=" of an
-// RFC 2047 encoded word that has no space in it. Such a word decodes only as a
-// whole, so a fold inside it makes the header unreadable.
-func insideEncodedWord(input []byte, i int) bool {
-	start := bytes.LastIndex(input[:i+1], []byte("=?"))
-	if start < 0 {
-		return false
+// encodedWordMask marks the bytes that end a line which may not be folded
+// because an RFC 2047 encoded word with no space in it continues past them.
+// Such a word decodes only as a whole, so a fold inside it makes the header
+// unreadable. One forward pass keeps the fold scan linear; the check used to
+// search the whole prefix at every fold, which is quadratic on a long value.
+func encodedWordMask(input []byte) []bool {
+	mask := make([]bool, len(input))
+	for from := 0; from < len(input); {
+		open := bytes.Index(input[from:], []byte("=?"))
+		if open < 0 {
+			break
+		}
+		open += from
+		end := bytes.Index(input[open:], []byte("?="))
+		if end < 0 {
+			// An opener with no close is not a word, so nothing after it is
+			// protected and the scan is done.
+			break
+		}
+		end += open
+		if bytes.ContainsAny(input[open:end+2], " \t\r\n") {
+			// A space ends the word, so this opener is plain text; look for
+			// another opener after it.
+			from = open + 1
+			continue
+		}
+		for i := open + 1; i <= end; i++ {
+			mask[i] = true
+		}
+		from = end + 2
 	}
-	end := bytes.Index(input[i:], []byte("?="))
-	if end < 0 {
-		return false
-	}
-	return !bytes.ContainsAny(input[start:i+end+2], " \t\r\n")
+	return mask
 }
