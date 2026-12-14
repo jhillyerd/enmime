@@ -1,6 +1,8 @@
 package stringutil_test
 
 import (
+	"mime"
+	"strings"
 	"testing"
 
 	"github.com/jhillyerd/enmime/v2/internal/stringutil"
@@ -33,6 +35,41 @@ func TestWrapFoldsLongWordAtTheLimit(t *testing.T) {
 
 	if got != want {
 		t.Errorf("got: %q, want: %q", got, want)
+	}
+}
+
+func TestWrapDoesNotFoldAfterTerminator(t *testing.T) {
+	// 65 letters plus "Subject:_" is 74 bytes, so with the trailing CRLF the
+	// line is exactly 76. A fold after that CRLF would add a blank line, which
+	// ends the header block and hides every header that follows.
+	input := "Subject:_" + strings.Repeat("a", 65) + "\r\n"
+	b := stringutil.Wrap(76, input)
+	got := string(b)
+
+	if got != input {
+		t.Errorf("got: %q, want: %q", got, input)
+	}
+}
+
+func TestWrapKeepsEncodedWordWhole(t *testing.T) {
+	subject := strings.Repeat("é", 20)
+	encv := mime.BEncoding.Encode("utf-8", subject)
+	b := stringutil.Wrap(76, "Subject:_", encv, "\r\n")
+	got := string(b)
+
+	if !strings.Contains(got, encv) {
+		t.Errorf("encoded word was split: got: %q, want it to contain %q", got, encv)
+	}
+
+	// Unfold the way a parser does, then decode. A split word does not decode.
+	value := strings.TrimSuffix(strings.TrimPrefix(got, "Subject:_"), "\r\n")
+	value = strings.ReplaceAll(value, "\r\n ", " ")
+	decoded, err := new(mime.WordDecoder).DecodeHeader(value)
+	if err != nil {
+		t.Fatalf("DecodeHeader: %v", err)
+	}
+	if decoded != subject {
+		t.Errorf("got: %q, want: %q", decoded, subject)
 	}
 }
 
