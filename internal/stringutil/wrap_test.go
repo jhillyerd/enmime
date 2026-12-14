@@ -162,6 +162,60 @@ func TestWrapFoldsRepeatedOpeners(t *testing.T) {
 	}
 }
 
+func TestWrapKeepsAFoldAtTheFinalWord(t *testing.T) {
+	// A value that fits exactly still folds at its last space; the end-of-input
+	// guard is for hard folds, which would add nothing there.
+	got := string(stringutil.Wrap(6, "aa bbb"))
+
+	if got != "aa\r\n bbb" {
+		t.Errorf(`got: %q, want: "aa\r\n bbb"`, got)
+	}
+}
+
+func TestWrapKeepsTheOpeningEqualOfAnEncodedWord(t *testing.T) {
+	// The mask used to start after the opening `=`, so a fold could land
+	// between it and the `?` and leave `=\r\n ?...`, which cannot decode.
+	// No space in the value, so the line is folded inside the word and the
+	// opening `=` of the encoded word lands on the fold point.
+	field := strings.Repeat("a", 75)
+	value := "=?utf-8?q?" + strings.Repeat("x", 12) + "?="
+
+	got := string(stringutil.Wrap(76, field+value))
+
+	if strings.Contains(got, "=\r\n ?") {
+		t.Errorf("fold split the encoded word opening: %q", got)
+	}
+}
+
+func TestWrapFoldsRepeatedOpenersOnSeparateLines(t *testing.T) {
+	// Openers separated by a line feed share one closer across the newlines, so
+	// the scan must not search for that closer again at every opener. Without
+	// the cache each opener rescans the rest of the value, which is quadratic:
+	// this many openers does not finish in a test run's patience.
+	input := strings.Repeat("=?a\n", 2_000_000) + "?="
+	got := string(stringutil.Wrap(76, input))
+
+	if strings.ReplaceAll(got, "\r\n ", "") != input {
+		t.Error("folding changed the value")
+	}
+}
+
+func TestWrapWidensALineForARuneThatCannotFit(t *testing.T) {
+	// A rune wider than maxLen cannot fit any line whole, so the line runs over
+	// its limit by that rune instead of splitting it.
+	input := "ééé"
+	got := string(stringutil.Wrap(2, input))
+
+	if strings.ReplaceAll(got, "\r\n ", "") != input {
+		t.Errorf("folding changed the value: %q", got)
+	}
+	for _, line := range strings.Split(got, "\r\n ") {
+		if !utf8.ValidString(line) {
+			t.Errorf("line is not valid UTF-8: %q", line)
+		}
+	}
+}
+
 func BenchmarkWrapLongValue(b *testing.B) {
 	input := "=?" + strings.Repeat("a", 1<<20)
 	b.SetBytes(int64(len(input)))

@@ -62,7 +62,7 @@ func Wrap(maxLen int, strs ...string) []byte {
 			// after it used to stay on one line.
 			blocked = false
 		}
-		if ll >= maxLen && !blocked && canFoldAt(input, i) {
+		if ll >= maxLen && !blocked && canFoldAt(input, i, ls >= 0) {
 			switch {
 			case ls >= 0:
 				output = append(output, input[lw+1:ls]...)
@@ -81,6 +81,11 @@ func Wrap(maxLen int, strs ...string) []byte {
 				// boundary at all still respects maxLen. The cut never splits a
 				// UTF-8 rune, which would leave the value undecodable.
 				cut := foldCut(input, i, lw+1)
+				for cut+1 < len(input) && !utf8.RuneStart(input[cut+1]) {
+					// A rune wider than maxLen cannot fit any line whole, so the
+					// line runs over its limit by that rune instead of splitting it.
+					cut++
+				}
 				output = append(output, input[lw+1:cut+1]...)
 				output = append(output, '\r', '\n', ' ')
 				lw = cut
@@ -94,10 +99,17 @@ func Wrap(maxLen int, strs ...string) []byte {
 
 // canFoldAt reports whether a fold may go after input[i]. A fold before the end
 // of a line that already ends in CRLF would add an empty line, which ends the
-// header block, and a fold at the very end adds nothing.
-func canFoldAt(input []byte, i int) bool {
-	if input[i] == '\r' || input[i] == '\n' || i+1 >= len(input) {
+// header block, and a hard fold at the very end adds nothing.
+//
+// A word-boundary fold cuts at the space, not at i, so atSpace carries an
+// existing fold point: the value keeps that fold even when the space is the
+// last word boundary before the end.
+func canFoldAt(input []byte, i int, atSpace bool) bool {
+	if input[i] == '\r' || input[i] == '\n' {
 		return false
+	}
+	if i+1 >= len(input) {
+		return atSpace
 	}
 	return input[i+1] != '\r' && input[i+1] != '\n'
 }
@@ -119,19 +131,25 @@ func foldCut(input []byte, i, floor int) int {
 // search the whole prefix at every fold, which is quadratic on a long value.
 func encodedWordMask(input []byte) []bool {
 	mask := make([]bool, len(input))
+	closeAt := -1 // closer found for the openers this run has not rejected yet
 	for from := 0; from < len(input); {
 		open := bytes.Index(input[from:], []byte("=?"))
 		if open < 0 {
 			break
 		}
 		open += from
-		end := bytes.Index(input[open:], []byte("?="))
-		if end < 0 {
-			// An opener with no close is not a word, so nothing after it is
-			// protected and the scan is done.
-			break
+		if closeAt < open {
+			// A rejected opener leaves the closer where it was: every opener
+			// before that space shares it, so it is not searched for again.
+			delta := bytes.Index(input[open:], []byte("?="))
+			if delta < 0 {
+				// An opener with no close is not a word, so nothing after it is
+				// protected and the scan is done.
+				break
+			}
+			closeAt = open + delta
 		}
-		end += open
+		end := closeAt
 		if w := bytes.IndexAny(input[open:end+2], " \t\r\n"); w >= 0 {
 			// A space ends the word, so this opener is plain text. Every
 			// opener before that space has the same rejected closer, so the
@@ -140,10 +158,13 @@ func encodedWordMask(input []byte) []bool {
 			from = open + w + 1
 			continue
 		}
-		for i := open + 1; i <= end; i++ {
+		for i := open; i <= end; i++ {
+			// The opening `=` is marked too: a fold between it and the `?` leaves
+			// `=\r\n ?...`, which no header decoder can read as one word.
 			mask[i] = true
 		}
 		from = end + 2
+		closeAt = -1
 	}
 	return mask
 }
