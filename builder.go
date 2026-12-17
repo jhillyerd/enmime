@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/jhillyerd/enmime/v2/internal/stringutil"
@@ -22,6 +23,8 @@ import (
 // modify the string and byte slices passed in.  Immutability allows the headers or entire message
 // to be reused across multiple threads.
 type MailBuilder struct {
+	// Copies of a builder share these slices, so clip them before an append to force a new backing
+	// array.
 	to, cc, bcc          []mail.Address
 	from                 mail.Address
 	replyTo              []mail.Address
@@ -87,7 +90,7 @@ func (p *MailBuilder) GetSubject() string {
 // empty.
 func (p MailBuilder) To(name, addr string) MailBuilder {
 	if len(addr) > 0 {
-		p.to = append(p.to, mail.Address{Name: name, Address: addr})
+		p.to = append(slices.Clip(p.to), mail.Address{Name: name, Address: addr})
 	}
 	return p
 }
@@ -109,7 +112,7 @@ func (p *MailBuilder) GetTo() []mail.Address {
 // empty.
 func (p MailBuilder) CC(name, addr string) MailBuilder {
 	if len(addr) > 0 {
-		p.cc = append(p.cc, mail.Address{Name: name, Address: addr})
+		p.cc = append(slices.Clip(p.cc), mail.Address{Name: name, Address: addr})
 	}
 	return p
 }
@@ -133,7 +136,7 @@ func (p *MailBuilder) GetCC() []mail.Address {
 // if the message itself must record them.
 func (p MailBuilder) BCC(name, addr string) MailBuilder {
 	if len(addr) > 0 {
-		p.bcc = append(p.bcc, mail.Address{Name: name, Address: addr})
+		p.bcc = append(slices.Clip(p.bcc), mail.Address{Name: name, Address: addr})
 	}
 	return p
 }
@@ -157,7 +160,7 @@ func (p *MailBuilder) GetBCC() []mail.Address {
 // may be empty.
 func (p MailBuilder) ReplyTo(name, addr string) MailBuilder {
 	if len(addr) > 0 {
-		p.replyTo = append(p.replyTo, mail.Address{Name: name, Address: addr})
+		p.replyTo = append(slices.Clip(p.replyTo), mail.Address{Name: name, Address: addr})
 	}
 	return p
 }
@@ -183,7 +186,8 @@ func (p MailBuilder) Header(name, value string) MailBuilder {
 	// Copy existing header map
 	h := textproto.MIMEHeader{}
 	maps.Copy(h, p.header)
-	h.Add(name, value)
+	key := textproto.CanonicalMIMEHeaderKey(name)
+	h[key] = append(slices.Clip(h[key]), value)
 	p.header = h
 	return p
 }
@@ -225,7 +229,7 @@ func (p MailBuilder) AddAttachment(b []byte, contentType string, fileName string
 	part.Content = b
 	part.FileName = fileName
 	part.Disposition = cdAttachment
-	p.attachments = append(p.attachments, part)
+	p.attachments = append(slices.Clip(p.attachments), part)
 	return p
 }
 
@@ -235,7 +239,7 @@ func (p MailBuilder) AddAttachmentWithReader(r io.Reader, contentType string, fi
 	part.ContentReader = r
 	part.FileName = fileName
 	part.Disposition = cdAttachment
-	p.attachments = append(p.attachments, part)
+	p.attachments = append(slices.Clip(p.attachments), part)
 	return p
 }
 
@@ -270,7 +274,7 @@ func (p MailBuilder) AddInline(
 	part.FileName = fileName
 	part.Disposition = cdInline
 	part.ContentID = contentID
-	p.inlines = append(p.inlines, part)
+	p.inlines = append(slices.Clip(p.inlines), part)
 	return p
 }
 
@@ -305,7 +309,7 @@ func (p MailBuilder) AddOtherPart(
 	part.Content = b
 	part.FileName = fileName
 	part.ContentID = contentID
-	p.inlines = append(p.inlines, part)
+	p.inlines = append(slices.Clip(p.inlines), part)
 	return p
 }
 
