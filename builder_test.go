@@ -39,6 +39,48 @@ func TestBuilderEquals(t *testing.T) {
 	}
 }
 
+// Builders derived from a common base must not see each other's additions.  The base holds three
+// entries, as append then leaves spare capacity that the derived builders could share.
+func TestBuilderDerivedAreIndependent(t *testing.T) {
+	type addFunc func(b enmime.MailBuilder, s string) enmime.MailBuilder
+
+	testCases := map[string]addFunc{
+		"To":      func(b enmime.MailBuilder, s string) enmime.MailBuilder { return b.To("", s) },
+		"CC":      func(b enmime.MailBuilder, s string) enmime.MailBuilder { return b.CC("", s) },
+		"BCC":     func(b enmime.MailBuilder, s string) enmime.MailBuilder { return b.BCC("", s) },
+		"ReplyTo": func(b enmime.MailBuilder, s string) enmime.MailBuilder { return b.ReplyTo("", s) },
+		"Header":  func(b enmime.MailBuilder, s string) enmime.MailBuilder { return b.Header("x-test", s) },
+		"AddAttachment": func(b enmime.MailBuilder, s string) enmime.MailBuilder {
+			return b.AddAttachment([]byte(s), "text/plain", s)
+		},
+		"AddAttachmentWithReader": func(b enmime.MailBuilder, s string) enmime.MailBuilder {
+			return b.AddAttachmentWithReader(strings.NewReader(s), "text/plain", s)
+		},
+		"AddInline": func(b enmime.MailBuilder, s string) enmime.MailBuilder {
+			return b.AddInline([]byte(s), "text/plain", s, s)
+		},
+		"AddOtherPart": func(b enmime.MailBuilder, s string) enmime.MailBuilder {
+			return b.AddOtherPart([]byte(s), "text/plain", s, s)
+		},
+	}
+
+	for name, add := range testCases {
+		t.Run(name, func(t *testing.T) {
+			base := enmime.Builder()
+			for _, s := range []string{"1", "2", "3"} {
+				base = add(base, s)
+			}
+
+			first := add(base, "first")
+			want := add(base, "first")
+			require.True(t, first.Equals(want), "identical builders should be equal")
+
+			second := add(base, "second")
+			assert.False(t, first.Equals(second), "adding to second changed first")
+		})
+	}
+}
+
 func TestBuilderFrom(t *testing.T) {
 	a := enmime.Builder().From("name", "same")
 	b := enmime.Builder().From("name", "same")
