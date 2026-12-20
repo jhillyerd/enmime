@@ -412,3 +412,35 @@ func mustAddresses(addrs []*mail.Address, err error) []*mail.Address {
 	}
 	return addrs
 }
+
+func ExampleEnvelope_GetOrderedHeaderKeys() {
+	// Open a sample message file.
+	r, err := os.Open("testdata/mail/qp-utf8-header.raw")
+	if err != nil {
+		fmt.Print(err)
+		return
+	}
+
+	// Parse message with enmime.
+	env, err := enmime.ReadEnvelope(r)
+	if err != nil {
+		fmt.Print(err)
+		return
+	}
+
+	// Unlike GetHeaderKeys, the keys come back in the order they appear in the message.
+	for _, key := range env.GetOrderedHeaderKeys() {
+		fmt.Println(key)
+	}
+
+	// Output:
+	// Message-Id
+	// Date
+	// From
+	// Sender
+	// User-Agent
+	// Mime-Version
+	// To
+	// Subject
+	// Content-Type
+}
