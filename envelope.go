@@ -41,6 +41,20 @@ func (e *Envelope) GetHeaderKeys() (headers []string) {
 	return headers
 }
 
+// GetOrderedHeaderKeys is like GetHeaderKeys, but returns the keys in the order they first appeared
+// in the parsed message.  See Part.OrderedHeaderKeys for how repeated, added and removed headers
+// are treated.
+func (e *Envelope) GetOrderedHeaderKeys() []string {
+	if e.header == nil {
+		return nil
+	}
+	var order []string
+	if e.Root != nil && e.header == &e.Root.Header {
+		order = e.Root.headerOrder
+	}
+	return orderedKeys(*e.header, order)
+}
+
 // GetHeader processes the specified header for RFC 2047 encoded words and returns the result as a
 // UTF-8 string
 func (e *Envelope) GetHeader(name string) string {
