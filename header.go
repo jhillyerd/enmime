@@ -105,6 +105,13 @@ func ParseAddressList(list string) ([]*mail.Address, error) {
 // textproto.MIMEHeader. Header parse warnings & errors will be added to
 // ErrorCollector, io errors will be returned directly.
 func ReadHeader(r *bufio.Reader, p ErrorCollector) (textproto.MIMEHeader, error) {
+	header, _, err := readHeaderOrdered(r, p)
+	return header, err
+}
+
+// readHeaderOrdered is ReadHeader, but also returns the canonical header keys in the order they
+// first appeared in the message.
+func readHeaderOrdered(r *bufio.Reader, p ErrorCollector) (textproto.MIMEHeader, []string, error) {
 	// buf holds the massaged output for textproto.Reader.ReadMIMEHeader()
 	buf := &bytes.Buffer{}
 	tp := inttp.NewReader(r)
@@ -177,8 +184,8 @@ line:
 
 	buf.Write([]byte{'\r', '\n'})
 	tr := inttp.NewReader(bufio.NewReader(buf))
-	header, err := tr.ReadEmailMIMEHeader()
-	return textproto.MIMEHeader(header), errors.WithStack(err)
+	header, order, err := tr.ReadEmailMIMEHeaderOrdered()
+	return textproto.MIMEHeader(header), order, errors.WithStack(err)
 }
 
 // readHeader reads a block of SMTP or MIME headers and returns a textproto.MIMEHeader.

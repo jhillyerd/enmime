@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"mime/quotedprintable"
 	"net/textproto"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +59,10 @@ type Part struct {
 	ContentReader io.Reader // Reader interface for pulling the content for encoding.
 	Epilogue      []byte    // Epilogue contains data following the closing boundary marker.
 
+	// headerOrder holds the canonical keys of Header in the order they first appeared when this
+	// part was parsed.  It is a hint: Header may have been modified since, see OrderedHeaderKeys.
+	headerOrder []string
+
 	parser *Parser // Provides access to parsing options.
 
 	randSource rand.Source // optional rand for uuid boundary generation
@@ -73,6 +78,45 @@ func NewPart(contentType string) *Part {
 		ContentTypeParams: make(map[string]string),
 		parser:            &defaultParser,
 	}
+}
+
+// OrderedHeaderKeys returns the keys of p.Header in the order they first appeared in the parsed
+// message.  Header is a map, so its own iteration order is random.
+//
+// Keys parsed from the message are canonicalized, and a header repeated in the message (such as
+// Received) is listed once, at its first position.  Keys added to Header after parsing, and all keys
+// of a part that was not parsed, such as one made by the builder, follow in sorted order, which is
+// the order Encode uses for them.  Keys added with Header.Set or Header.Add are canonical; keys
+// written directly to the Header map are returned exactly as stored, so Header.Get cannot read them
+// back by that key unless it is already canonical.  Keys removed from Header are omitted.
+func (p *Part) OrderedHeaderKeys() []string {
+	return orderedKeys(p.Header, p.headerOrder)
+}
+
+// orderedKeys lists the keys of h, those named in order first, then the remainder sorted.
+func orderedKeys(h textproto.MIMEHeader, order []string) []string {
+	if len(h) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(h))
+	seen := make(map[string]struct{}, len(h))
+	for _, k := range order {
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		if _, ok := h[k]; ok {
+			keys = append(keys, k)
+			seen[k] = struct{}{}
+		}
+	}
+	extra := len(keys)
+	for k := range h {
+		if _, ok := seen[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys[extra:])
+	return keys
 }
 
 // AddChild adds a child part to either FirstChild or the end of the children NextSibling chain.
@@ -161,11 +205,12 @@ func (p *Part) TextContent() bool {
 
 // setupHeaders reads the header, then populates the MIME header values for this Part.
 func (p *Part) setupHeaders(r *bufio.Reader, defaultContentType string) error {
-	header, err := readHeader(r, p)
+	header, order, err := readHeaderOrdered(r, &partErrorCollector{p})
 	if err != nil {
 		return err
 	}
 	p.Header = textproto.MIMEHeader(header)
+	p.headerOrder = order
 	p.ContentID = coding.FromIDHeader(header.Get(hnContentID))
 	ctype := header.Get(hnContentType)
 	if ctype == "" {
@@ -428,6 +473,7 @@ func (p *Part) Clone(parent *Part) *Part {
 	newPart := &Part{
 		PartID:                  p.PartID,
 		Header:                  p.Header,
+		headerOrder:             p.headerOrder,
 		Parent:                  parent,
 		Boundary:                p.Boundary,
 		ContentID:               p.ContentID,
