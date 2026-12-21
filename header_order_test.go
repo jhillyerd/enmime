@@ -104,3 +104,29 @@ func TestOrderedHeaderKeysNotParsed(t *testing.T) {
 	p.Header.Set("X-A", "2")
 	assert.Equal(t, []string{"X-A", "X-B"}, p.OrderedHeaderKeys())
 }
+
+func TestOrderedHeaderKeysEnvelopeClone(t *testing.T) {
+	raw := "Subject: hi\r\nFrom: a@example.com\r\nTo: b@example.com\r\n\r\nbody"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	require.NoError(t, err)
+
+	want := []string{"Subject", "From", "To"}
+	clone := e.Clone()
+	assert.Equal(t, want, clone.GetOrderedHeaderKeys())
+	assert.Equal(t, want, clone.Root.OrderedHeaderKeys())
+
+	require.NoError(t, clone.AddHeader("X-Clone", "c"))
+	assert.Equal(t, []string{"Subject", "From", "To", "X-Clone"}, clone.GetOrderedHeaderKeys())
+}
+
+func TestOrderedHeaderKeysEnvelopeCloneWithoutRoot(t *testing.T) {
+	assert.Nil(t, (&enmime.Envelope{}).Clone().GetOrderedHeaderKeys())
+}
+
+func TestOrderedHeaderKeysDirectMapWrite(t *testing.T) {
+	p := enmime.NewPart("text/plain")
+	p.Header["x-foo"] = []string{"1"}
+	p.Header.Set("X-Bar", "2")
+
+	assert.Equal(t, []string{"X-Bar", "x-foo"}, p.OrderedHeaderKeys())
+}

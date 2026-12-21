@@ -83,10 +83,12 @@ func NewPart(contentType string) *Part {
 // OrderedHeaderKeys returns the keys of p.Header in the order they first appeared in the parsed
 // message.  Header is a map, so its own iteration order is random.
 //
-// Keys are canonicalized, and a header repeated in the message (such as Received) is listed once,
-// at its first position.  Keys added to Header after parsing, and all keys of a part that was not
-// parsed, such as one made by the builder, follow in sorted order, which is the order Encode uses
-// for them.  Keys removed from Header are omitted.
+// Keys parsed from the message are canonicalized, and a header repeated in the message (such as
+// Received) is listed once, at its first position.  Keys added to Header after parsing, and all keys
+// of a part that was not parsed, such as one made by the builder, follow in sorted order, which is
+// the order Encode uses for them.  Keys added with Header.Set or Header.Add are canonical; keys
+// written directly to the Header map are returned exactly as stored, so Header.Get cannot read them
+// back by that key unless it is already canonical.  Keys removed from Header are omitted.
 func (p *Part) OrderedHeaderKeys() []string {
 	return orderedKeys(p.Header, p.headerOrder)
 }

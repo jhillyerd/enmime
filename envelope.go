@@ -245,15 +245,20 @@ func (e *Envelope) Clone() *Envelope {
 		return nil
 	}
 
+	newRoot := e.Root.Clone(nil)
+	header := e.header
+	if e.Root != nil && e.header == &e.Root.Header {
+		header = &newRoot.Header
+	}
 	newEnvelope := &Envelope{
 		e.Text,
 		e.HTML,
-		e.Root.Clone(nil),
+		newRoot,
 		e.Attachments,
 		e.Inlines,
 		e.OtherParts,
 		e.Errors,
-		e.header,
+		header,
 	}
 	return newEnvelope
 }
