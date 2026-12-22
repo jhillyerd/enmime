@@ -187,6 +187,82 @@ func TestRfc2047Decode(t *testing.T) {
 	}
 }
 
+func TestRfc2047DecodeBrokenWord(t *testing.T) {
+	var ttable = []struct {
+		label, in, want string
+	}{
+		{
+			label: "padding, space in text",
+			in:    "=?UTF-8?B?UmVjaG51 bmc=?= Nr. 42 vom 3. Mai",
+			want:  "Rechnung Nr. 42 vom 3. Mai",
+		},
+		{
+			label: "no padding, space in text",
+			in:    "=?UTF-8?B?SG kh?= Nr. 42 vom 3. Mai",
+			want:  "Hi! Nr. 42 vom 3. Mai",
+		},
+		{
+			label: "two words with padding",
+			in:    "=?UTF-8 ?B?SGk=?= to =?UTF-8 ?B?Qm9i?= and me",
+			want:  "Hi to Bob and me",
+		},
+		{
+			label: "two words without padding",
+			in:    "=?UTF-8 ?B?SGkh?= to =?UTF-8? B?Qm9i?= and me",
+			want:  "Hi! to Bob and me",
+		},
+		{
+			label: "folded inside the word",
+			in:    "=?UTF-8?B?UmVjaG51\r\n bmc=?= Nr. 42 vom 3. Mai",
+			want:  "Rechnung Nr. 42 vom 3. Mai",
+		},
+		{
+			label: "equals and question marks in plain text",
+			in:    "a = b? =?UTF-8 ?B?SGkh?= c = d? yes",
+			want:  "a = b? Hi! c = d? yes",
+		},
+		{
+			label: "space in broken Q word",
+			in:    "=?UTF-8 ?Q?Hi there?= to you",
+			want:  "Hithere to you",
+		},
+		{
+			label: "space in intact Q word",
+			in:    "=?UTF-8?Q?Hi there?= to you",
+			want:  "Hi there to you",
+		},
+		{
+			label: "intact words",
+			in:    "=?UTF-8?B?SGk=?= to =?UTF-8?Q?Bob_B?= and me",
+			want:  "Hi to Bob B and me",
+		},
+		{
+			label: "unterminated word",
+			in:    "=?UTF-8?B?SGk to you and me",
+			want:  "=?UTF-8?B?SGktoyouandme",
+		},
+		{
+			label: "unterminated word at the end",
+			in:    "Hello to =?UTF-8?B?SGk=",
+			want:  "Hello to =?UTF-8?B?SGk=",
+		},
+		{
+			label: "plain text",
+			in:    "is a = b ?B? or c = d ? yes",
+			want:  "is a = b ?B? or c = d ? yes",
+		},
+	}
+
+	for _, tt := range ttable {
+		t.Run(tt.label, func(t *testing.T) {
+			got := RFC2047Decode(tt.in)
+			if got != tt.want {
+				t.Errorf("RFC2047Decode(%q) == %q, want: %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRfc2047DecodePair(t *testing.T) {
 	var ttable = []struct {
 		label, in, want string
