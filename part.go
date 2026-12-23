@@ -6,9 +6,11 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand"
 	"mime/quotedprintable"
 	"net/textproto"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -419,27 +421,41 @@ func (p *Part) base64CorruptInputCheck(err error) error {
 	return err
 }
 
-// Clone returns a clone of the current Part.
+// Clone returns a clone of the current Part.  Headers, ContentTypeParams and the part tree are
+// copied, while the Content and Epilogue bytes and the Errors are shared with the original.
+// ContentReader is not carried over.
 func (p *Part) Clone(parent *Part) *Part {
 	if p == nil {
 		return nil
 	}
 
+	var header textproto.MIMEHeader
+	if p.Header != nil {
+		header = make(textproto.MIMEHeader, len(p.Header))
+		for k, v := range p.Header {
+			header[k] = slices.Clone(v)
+		}
+	}
+
 	newPart := &Part{
 		PartID:                  p.PartID,
-		Header:                  p.Header,
+		Header:                  header,
 		Parent:                  parent,
 		Boundary:                p.Boundary,
 		ContentID:               p.ContentID,
 		ContentType:             p.ContentType,
+		ContentTypeParams:       maps.Clone(p.ContentTypeParams),
 		Disposition:             p.Disposition,
 		FileName:                p.FileName,
+		FileModDate:             p.FileModDate,
 		Charset:                 p.Charset,
+		OrigCharset:             p.OrigCharset,
 		ContentTransferEncoding: p.ContentTransferEncoding,
 		Errors:                  p.Errors,
 		Content:                 p.Content,
 		Epilogue:                p.Epilogue,
 		parser:                  p.parser,
+		encoder:                 p.encoder,
 	}
 	newPart.FirstChild = p.FirstChild.Clone(newPart)
 	newPart.NextSibling = p.NextSibling.Clone(parent)

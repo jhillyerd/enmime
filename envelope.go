@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -231,17 +232,46 @@ func (e *Envelope) Clone() *Envelope {
 		return nil
 	}
 
-	newEnvelope := &Envelope{
-		e.Text,
-		e.HTML,
-		e.Root.Clone(nil),
-		e.Attachments,
-		e.Inlines,
-		e.OtherParts,
-		e.Errors,
-		e.header,
+	root := e.Root.Clone(nil)
+
+	// Map each original part to its clone, so that the part lists point into the new tree.
+	clones := make(map[*Part]*Part)
+	var mapClones func(old, clone *Part)
+	mapClones = func(old, clone *Part) {
+		if old == nil {
+			return
+		}
+		clones[old] = clone
+		mapClones(old.FirstChild, clone.FirstChild)
+		mapClones(old.NextSibling, clone.NextSibling)
 	}
-	return newEnvelope
+	mapClones(e.Root, root)
+	cloneList := func(parts []*Part) []*Part {
+		list := slices.Clone(parts)
+		for i, p := range list {
+			if c, ok := clones[p]; ok {
+				list[i] = c
+			}
+		}
+		return list
+	}
+
+	// The envelope header is normally the root part's header, keep it that way.
+	header := e.header
+	if e.Root != nil && header == &e.Root.Header {
+		header = &root.Header
+	}
+
+	return &Envelope{
+		Text:        e.Text,
+		HTML:        e.HTML,
+		Root:        root,
+		Attachments: cloneList(e.Attachments),
+		Inlines:     cloneList(e.Inlines),
+		OtherParts:  cloneList(e.OtherParts),
+		Errors:      slices.Clone(e.Errors),
+		header:      header,
+	}
 }
 
 // ReadEnvelope is a wrapper around ReadParts and EnvelopeFromPart.  It parses the content of the
