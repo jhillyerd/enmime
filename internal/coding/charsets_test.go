@@ -32,6 +32,9 @@ func TestCharsetReader(t *testing.T) {
 		{"windows-1250", []byte{'a', 'Z', 0x96}, "aZ\u2013"},
 		{"big5", []byte{0xa1, 0x5d, 0xa1, 0x61, 0xa1, 0x71}, "\uff08\uff5b\u3008"},
 		{"utf-7", []byte("Hello, World+ACE- 1 +- 1 +AD0- 2"), "Hello, World! 1 + 1 = 2"},
+		// Two-byte characters and the single byte euro sign of code page 936
+		{"gb2312", []byte{0xc4, 0xe3, 0xba, 0xc3, 0x80}, "\u4f60\u597d\u20ac"},
+		{"gb18030", []byte{0x83, 0x30, 0xfe, 0x30}, "\ubc95"},
 	}
 
 	for _, tt := range testTable {
@@ -48,6 +51,32 @@ func TestCharsetReader(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("NewCharsetReader(%q, %q) = %q, want: %q", tt.charset, tt.input, got, tt.want)
 		}
+	}
+}
+
+// GB18030 four-byte sequences must decode under every label that maps to GBK
+func TestCharsetReaderGBKFourByte(t *testing.T) {
+	labels := []string{
+		"chinese", "cp936", "csgb2312", "csiso58gb231280", "gb2312", "gb_2312", "gb_2312-80", "gbk",
+		"iso-ir-58", "x-gbk",
+	}
+	input := []byte{0x83, 0x30, 0xfe, 0x30}
+	want := "\ubc95"
+
+	for _, label := range labels {
+		t.Run(label, func(t *testing.T) {
+			r, err := coding.NewCharsetReader(label, bytes.NewReader(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != want {
+				t.Errorf("NewCharsetReader(%q, %q) = %q, want: %q", label, input, got, want)
+			}
+		})
 	}
 }
 

@@ -21,6 +21,9 @@ import (
 const utf8 = "utf-8"
 
 // encodings is based on golang.org/x/net/html/charset/table.go
+//
+// GBK labels use the decoder of its superset GB18030, as some senders label GB18030 text as GB2312.
+// See https://encoding.spec.whatwg.org/#gbk-decoder
 var encodings = map[string]struct {
 	e    encoding.Encoding
 	name string
@@ -198,15 +201,15 @@ var encodings = map[string]struct {
 	"x-cp1258":            {charmap.Windows1258, "windows-1258"},
 	"x-mac-cyrillic":      {charmap.MacintoshCyrillic, "x-mac-cyrillic"},
 	"x-mac-ukrainian":     {charmap.MacintoshCyrillic, "x-mac-cyrillic"},
-	"chinese":             {simplifiedchinese.GBK, "gbk"},
-	"csgb2312":            {simplifiedchinese.GBK, "gbk"},
-	"csiso58gb231280":     {simplifiedchinese.GBK, "gbk"},
-	"gb2312":              {simplifiedchinese.GBK, "gbk"},
-	"gb_2312":             {simplifiedchinese.GBK, "gbk"},
-	"gb_2312-80":          {simplifiedchinese.GBK, "gbk"},
-	"gbk":                 {simplifiedchinese.GBK, "gbk"},
-	"iso-ir-58":           {simplifiedchinese.GBK, "gbk"},
-	"x-gbk":               {simplifiedchinese.GBK, "gbk"},
+	"chinese":             {simplifiedchinese.GB18030, "gbk"},
+	"csgb2312":            {simplifiedchinese.GB18030, "gbk"},
+	"csiso58gb231280":     {simplifiedchinese.GB18030, "gbk"},
+	"gb2312":              {simplifiedchinese.GB18030, "gbk"},
+	"gb_2312":             {simplifiedchinese.GB18030, "gbk"},
+	"gb_2312-80":          {simplifiedchinese.GB18030, "gbk"},
+	"gbk":                 {simplifiedchinese.GB18030, "gbk"},
+	"iso-ir-58":           {simplifiedchinese.GB18030, "gbk"},
+	"x-gbk":               {simplifiedchinese.GB18030, "gbk"},
 	"gb18030":             {simplifiedchinese.GB18030, "gb18030"},
 	"hz-gb-2312":          {simplifiedchinese.HZGB2312, "hz-gb-2312"},
 	"big5":                {traditionalchinese.Big5, "big5"},
@@ -247,7 +250,7 @@ var encodings = map[string]struct {
 	"iso646-us":           {charmap.Windows1252, "windows-1252"}, // ISO646 isn't us-ascii but 1991 version is.
 	"iso: western":        {charmap.Windows1252, "windows-1252"}, // same as iso-8859-1
 	"we8iso8859p1":        {charmap.Windows1252, "windows-1252"}, // same as iso-8859-1
-	"cp936":               {simplifiedchinese.GBK, "gbk"},        // same as gb2312
+	"cp936":               {simplifiedchinese.GB18030, "gbk"},    // same as gb2312
 	"cp850":               {charmap.CodePage850, "cp850"},
 	"cp-850":              {charmap.CodePage850, "cp850"},
 	"ibm850":              {charmap.CodePage850, "cp850"},
