@@ -201,6 +201,14 @@ func TestParseAddressListResult(t *testing.T) {
 				{Name: "Jane Doe", Address: "jane@example.com"},
 			},
 		},
+		{
+			// Repeated semicolon separators, like the commas in "a@h,,b@h"
+			"John Doe <john@example.com>;; Jane Doe <jane@example.com>; ;",
+			[]*mail.Address{
+				{Name: "John Doe", Address: "john@example.com"},
+				{Name: "Jane Doe", Address: "jane@example.com"},
+			},
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.input, func(t *testing.T) {

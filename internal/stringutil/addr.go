@@ -120,7 +120,11 @@ func EnsureCommaDelimitedAddresses(s string) string {
 			if inDomain {
 				if r == ';' {
 					inDomain = false
-					if i == len(s)-1 {
+					// Treat repeated separators, as in "a@example.com;; b@example.com",
+					// as a single one.
+					sep := s[i : len(s)-len(strings.TrimLeft(s[i:], "; "))]
+					skipTo = i + strings.LastIndexByte(sep, ';') + 1
+					if skipTo == len(s) {
 						// omit trailing semicolon
 						continue
 					}
