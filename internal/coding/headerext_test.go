@@ -124,6 +124,11 @@ func TestDecodeCharsets(t *testing.T) {
 		{"=?utf-8?q?abcABC_=24_=c2=a2_=e2=82=ac?=", "abcABC $ \u00a2 \u20ac"},
 		{"=?iso-8859-1?q?#=a3_c=a9_r=ae_u=b5?=", "#\u00a3 c\u00a9 r\u00ae u\u00b5"},
 		{"=?big5?q?=a1=5d_=a1=61_=a1=71?=", "\uff08 \uff5b \u3008"},
+		// GB18030 text labeled as GB2312: https://github.com/jhillyerd/enmime/issues/338
+		{
+			"=?GB2312?B?gzD+MIMziTmDMu4zIIMy4zGDNfozoaRIVEMggzW+OIM2jzGDNoU2gzOXNYMw2zEggjfoMII30jM=?=",
+			"법원에 애플·HTC 특허합의문 공개",
+		},
 	}
 
 	for _, tt := range ttable {
