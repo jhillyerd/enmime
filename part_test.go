@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jhillyerd/enmime/v2"
 	"github.com/jhillyerd/enmime/v2/internal/test"
@@ -1126,6 +1127,24 @@ func TestClonePart(t *testing.T) {
 
 	clone := p.Clone(nil)
 	test.ComparePart(t, clone, p)
+}
+
+func TestClonePartIsIndependent(t *testing.T) {
+	p := enmime.NewPart("text/calendar")
+	p.ContentTypeParams["method"] = "REQUEST"
+	p.FileModDate = time.Date(2020, 1, 2, 3, 4, 0, 0, time.UTC)
+	p.OrigCharset = "iso-8859-1"
+	p.Header.Set("X-Test", "original")
+
+	clone := p.Clone(nil)
+	assert.Equal(t, p.ContentTypeParams, clone.ContentTypeParams)
+	assert.Equal(t, p.FileModDate, clone.FileModDate)
+	assert.Equal(t, p.OrigCharset, clone.OrigCharset)
+
+	clone.ContentTypeParams["method"] = "CANCEL"
+	clone.Header.Set("X-Test", "changed")
+	assert.Equal(t, "REQUEST", p.ContentTypeParams["method"])
+	assert.Equal(t, "original", p.Header.Get("X-Test"))
 }
 
 func TestHtmlPartHasBoundary(t *testing.T) {

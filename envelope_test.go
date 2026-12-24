@@ -12,6 +12,8 @@ import (
 	"github.com/go-test/deep"
 	"github.com/jhillyerd/enmime/v2"
 	"github.com/jhillyerd/enmime/v2/internal/test"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseHeaderOnly(t *testing.T) {
@@ -1485,6 +1487,25 @@ func TestCloneEnvelope(t *testing.T) {
 	}
 	clone := e.Clone()
 	test.CompareEnvelope(t, clone, e)
+}
+
+func TestCloneEnvelopeIsIndependent(t *testing.T) {
+	msg := test.OpenTestData("mail", "other-multi-related.raw")
+	e, err := enmime.ReadEnvelope(msg)
+	require.NoError(t, err)
+	require.NotEmpty(t, e.OtherParts)
+	clone := e.Clone()
+
+	require.NoError(t, clone.SetHeader("Subject", []string{"changed"}))
+	assert.NotEqual(t, "changed", e.GetHeader("Subject"))
+	assert.Equal(t, "changed", clone.GetHeader("Subject"))
+	assert.Equal(t, "changed", clone.Root.Header.Get("Subject"))
+
+	name := e.OtherParts[0].FileName
+	clone.OtherParts[0].FileName = "changed.bin"
+	assert.Equal(t, name, e.OtherParts[0].FileName)
+	assert.NotNil(t, clone.Root.DepthMatchFirst(func(p *enmime.Part) bool { return p == clone.OtherParts[0] }),
+		"OtherParts should point into the cloned tree")
 }
 
 func TestNilHeaderValues(t *testing.T) {
