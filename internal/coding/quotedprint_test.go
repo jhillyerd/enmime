@@ -468,3 +468,37 @@ func (w *failWriter) Write(p []byte) (int, error) {
 	w.n += len(p)
 	return len(p), nil
 }
+
+type wrappedEOFReader struct {
+	data string
+}
+
+func (r *wrappedEOFReader) Read(p []byte) (int, error) {
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, fmt.Errorf("source closed: %w", io.EOF)
+}
+
+func TestQPCleanerWrappedEOF(t *testing.T) {
+	for input, want := range map[string]string{"=": "=3D", "=a": "=3Da", "=  ": "=3D  "} {
+		t.Run(input, func(t *testing.T) {
+			buf := make([]byte, 100)
+			n, err := coding.NewQPCleaner(&wrappedEOFReader{data: input}).Read(buf)
+			if !errors.Is(err, io.EOF) && err != nil {
+				t.Fatalf("Read() error: %v", err)
+			}
+			if got := string(buf[:n]); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestQPPeekErrorWrapped(t *testing.T) {
+	qp := coding.NewQPCleaner(peekBreakReader("=a"))
+
+	_, err := qp.Read(make([]byte, 100))
+	if !errors.Is(err, ErrPeek) {
+		t.Errorf("Got: %v, want: %v", err, ErrPeek)
+	}
+}
