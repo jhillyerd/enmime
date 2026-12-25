@@ -1301,6 +1301,39 @@ func TestBadMime8bitFilename(t *testing.T) {
 	}
 }
 
+// TestBrokenEncodedWordKeepsText checks that whitespace inside an encoded word does not cost the
+// text after it its spaces, in the subject and in an attachment filename.
+func TestBrokenEncodedWordKeepsText(t *testing.T) {
+	msg := "From: sender@example.com\r\n" +
+		"To: recipient@example.com\r\n" +
+		"Subject: =?UTF-8?B?UmVjaG51\r\n bmc=?= Nr. 42 vom 3. Mai\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/mixed; boundary=bnd\r\n\r\n" +
+		"--bnd\r\nContent-Type: text/plain\r\n\r\nhello\r\n" +
+		"--bnd\r\nContent-Type: application/pdf\r\n" +
+		"Content-Disposition: attachment; filename=\"=?UTF-8?B?UmVjaG51 bmc=?= Nr. 42.pdf\"\r\n\r\n" +
+		"content\r\n--bnd--\r\n"
+
+	h, err := enmime.DecodeHeaders([]byte(msg))
+	if err != nil {
+		t.Fatal("Failed to decode headers:", err)
+	}
+	if got, want := h.Get("Subject"), "Rechnung Nr. 42 vom 3. Mai"; got != want {
+		t.Errorf("Subject got: %q, want: %q", got, want)
+	}
+
+	e, err := enmime.ReadEnvelope(strings.NewReader(msg))
+	if err != nil {
+		t.Fatal("Failed to parse MIME:", err)
+	}
+	if len(e.Attachments) != 1 {
+		t.Fatalf("got %d attachments, want 1", len(e.Attachments))
+	}
+	if got, want := e.Attachments[0].FileName, "Rechnung Nr. 42.pdf"; got != want {
+		t.Errorf("FileName got: %q, want: %q", got, want)
+	}
+}
+
 func TestBlankMediaName(t *testing.T) {
 	msg := test.OpenTestData("mail", "mime-blank-media-name.raw")
 	e, err := enmime.ReadEnvelope(msg)
