@@ -1048,6 +1048,84 @@ func TestAssembleRFC2231Params(t *testing.T) {
 			mtype:  "attachment",
 			params: map[string]string{"filename": "caféx.txt"},
 		},
+		{
+			label:  "single-segment utf8 alias without hyphen",
+			input:  `attachment; filename*=utf8''%E6%96%87%E6%A1%A3.pdf`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "文档.pdf"},
+		},
+		{
+			label:  "single-segment ascii alias",
+			input:  `attachment; filename*=ascii''report%201.pdf`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "report 1.pdf"},
+		},
+		{
+			label:  "single-segment numbered utf8 alias with fallback",
+			input:  `attachment; filename="fallback.pdf"; filename*0*=utf8''%E6%96%87%E6%A1%A3.pdf`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "文档.pdf"},
+		},
+		{
+			label:  "single-segment utf-8 with leading space after equals",
+			input:  `attachment; filename*= utf-8''%E2%82%AC%20a.txt`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "€ a.txt"},
+		},
+		{
+			label:  "single-segment utf-8 with trailing whitespace",
+			input:  `attachment; filename*=utf-8''%E2%82%AC%20a.txt `,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "€ a.txt"},
+		},
+		{
+			label:  "single-segment non-utf-8 with space after equals",
+			input:  `attachment; filename*= euc-kr''%C0%CC.txt`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "이.txt"},
+		},
+		{
+			label:  "multi-segment encoded values with surrounding whitespace",
+			input:  `attachment; filename*0*= utf-8''caf%C3 ; filename*1*= %A9.txt `,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "café.txt"},
+		},
+		{
+			label:  "quoted single-segment utf-8 extended param",
+			input:  `attachment; filename*="utf-8''%E2%82%AC%20a.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "€ a.txt"},
+		},
+		{
+			label:  "quoted single-segment utf-8 with semicolon and surrounding space",
+			input:  `attachment; filename*= "utf-8''caf%C3%A9;1.txt" `,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "café;1.txt"},
+		},
+		{
+			label:  "quoted single-segment utf8 alias",
+			input:  `attachment; filename*="utf8''%E6%96%87%E6%A1%A3.pdf"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "文档.pdf"},
+		},
+		{
+			label:  "quoted single-segment non-utf-8 extended param",
+			input:  `attachment; filename*="euc-kr''%C0%CC.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "이.txt"},
+		},
+		{
+			label:  "quoted multi-segment encoded values",
+			input:  `attachment; filename*0*="euc-kr''%C0%CC"; filename*1*="%2E%74%78%74"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "이.txt"},
+		},
+		{
+			label:  "quoted plain continuation preserves Windows-style backslash sequences",
+			input:  `attachment; filename*0="C:\temp"; filename*1="\file.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": `C:\temp\file.txt`},
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.label, func(t *testing.T) {
