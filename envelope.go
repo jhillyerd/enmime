@@ -389,8 +389,8 @@ func parseTextOnlyBody(root *Part, e *Envelope) {
 		rawHTML := string(root.Content)
 		// Note: Empty e.Text will trigger html2text conversion
 		e.HTML = rawHTML
-		if charset == "" {
-			// Search for charset in HTML metadata
+		if charset == "" && root.Charset == "" {
+			// No charset was stated or detected, search for charset in HTML metadata
 			if charset = coding.FindCharsetInHTML(rawHTML); charset != "" {
 				// Found charset in HTML
 				if convHTML, err := coding.ConvertToUTF8String(charset, root.Content); err == nil {
