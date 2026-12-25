@@ -81,7 +81,9 @@ func ParseAddressList(list string) ([]*mail.Address, error) {
 		switch err.Error() {
 		case "mail: expected comma",
 			// Whitespace inside an angle-addr, usually left by an address folded across lines.
-			"mail: unclosed angle-addr", "mail: missing @ in addr-spec", "mail: trailing dot in atom":
+			"mail: unclosed angle-addr", "mail: missing @ in addr-spec", "mail: trailing dot in atom",
+			// An unquoted display name that contains an address.
+			"mail: no angle-addr":
 			// Attempt to add commas, remove whitespace inside angle brackets, and parse again.
 			ret, err = parser.ParseList(stringutil.EnsureCommaDelimitedAddresses(list))
 		case "mail: no address":
