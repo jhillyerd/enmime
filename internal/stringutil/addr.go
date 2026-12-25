@@ -80,8 +80,8 @@ func EnsureCommaDelimitedAddresses(s string) string {
 					name := strings.ReplaceAll(string(sb.Bytes()[start:]), `\`, `\\`)
 					sb.Truncate(start)
 					sb.WriteString(`"` + name + `" `)
-					inDomain = false
 				}
+				inDomain = false
 			}
 			inAngles = true
 			sb.WriteRune(r)
