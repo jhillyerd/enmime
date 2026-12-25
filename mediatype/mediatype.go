@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	_utf8 "unicode/utf8"
 
 	"github.com/jhillyerd/enmime/v2/internal/coding"
@@ -123,9 +124,16 @@ func assembleRFC2231Params(ctype string) string {
 		// RFC 2231 only permits a charset'language' prefix in extended (asterisk) segments;
 		// plain name*N= values are taken literally. Some MUAs (Outlook) repeat the
 		// prefix on every extended segment; strip it from each and remember the first.
+		// Trim surrounding whitespace (e.g. from folded headers) and unwrap quotes on
+		// both plain (RFC 2231 §4.1) and extended segments before decoding.
 		stripped := make([]string, len(segs))
 		for i, seg := range segs {
-			val := seg.value
+			val := strings.TrimSpace(seg.value)
+			if len(val) >= 2 && strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `"`) {
+				val = dropBackslashEscapes(val[1:len(val)-1], func(c byte) bool {
+					return c == '\\' || c == '"'
+				})
+			}
 			if seg.encoded {
 				if cs, afterCS, found := strings.Cut(val, "'"); found {
 					if _, rest, found := strings.Cut(afterCS, "'"); found {
@@ -134,18 +142,6 @@ func assembleRFC2231Params(ctype string) string {
 							charsetFound = true
 						}
 						val = rest
-					}
-				}
-			} else {
-				// Plain continuation segments may be quoted strings (RFC 2231 §4.1,
-				// e.g. URL*0="ftp://"; URL*1="cs.utk.edu/pub"). Trim surrounding
-				// whitespace and unwrap quotes before joining.
-				val = strings.TrimSpace(val)
-				if len(val) >= 2 && strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `"`) {
-					if unquoted, err := strconv.Unquote(val); err == nil {
-						val = unquoted
-					} else {
-						val = val[1 : len(val)-1]
 					}
 				}
 			}
@@ -198,12 +194,23 @@ func assembleRFC2231Params(ctype string) string {
 			continue
 		}
 
-		// Single-segment ASCII/UTF-8 params are handled correctly by the stdlib; leave them.
+		// Single-segment us-ascii/utf-8 params without whitespace around the value are
+		// handled directly by Go's mime.ParseMediaType; leave them untouched. Aliases like
+		// "utf8" and "ascii" are rejected by mime.decode2231Enc and must be rewritten as
+		// canonical utf-8, and trailing whitespace would otherwise be quoted into the value
+		// by consumeParam.
 		charsetLower := strings.ToLower(charset)
-		isASCIILike := charsetLower == "us-ascii" || charsetLower == "ascii" ||
-			charsetLower == "utf-8" || charsetLower == "utf8"
-		if isASCIILike && len(segs) == 1 && segs[0].segNum == 0 {
-			continue
+		isStdlibCharset := charsetLower == "us-ascii" || charsetLower == "utf-8"
+		if len(segs) == 1 && segs[0].segNum == 0 {
+			if segs[0].encoded && !charsetFound {
+				continue
+			}
+			rawPart := parts[segs[0].partIdx]
+			hasOuterSpace := segs[0].value != strings.TrimSpace(segs[0].value) ||
+				rawPart != strings.TrimRightFunc(rawPart, unicode.IsSpace)
+			if isStdlibCharset && !hasOuterSpace {
+				continue
+			}
 		}
 
 		for _, seg := range segs {

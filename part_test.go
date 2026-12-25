@@ -1704,6 +1704,58 @@ func TestRFC2231LongFilenameSegments(t *testing.T) {
 	}
 }
 
+// TestRFC2231CharsetAliasesAndFoldedHeaders verifies end-to-end attachment filename decoding
+// when RFC 2231 extended parameters use charset aliases not accepted by Go's mime.ParseMediaType
+// ("utf8", "ascii"), are folded after "=", or wrap the extended value in quotes.
+func TestRFC2231CharsetAliasesAndFoldedHeaders(t *testing.T) {
+	tests := []struct {
+		name string
+		cd   string
+		want string
+	}{
+		{
+			name: "utf8 alias without hyphen",
+			cd:   "attachment; filename*=utf8''%E6%96%87%E6%A1%A3.pdf",
+			want: "文档.pdf",
+		},
+		{
+			name: "ascii alias",
+			cd:   "attachment; filename*=ascii''report%201.pdf",
+			want: "report 1.pdf",
+		},
+		{
+			name: "folded after equals",
+			cd:   "attachment;\r\n filename*=\r\n utf-8''%E2%82%AC%20report.pdf",
+			want: "€ report.pdf",
+		},
+		{
+			name: "multi-segment folded after equals",
+			cd:   "attachment;\r\n filename*0*=\r\n utf-8''%E2%82%AC;\r\n filename*1*=\r\n %20report.pdf",
+			want: "€ report.pdf",
+		},
+		{
+			name: "quoted non-utf8 extended value",
+			cd:   `attachment; filename*="euc-kr''%C0%CC.txt"`,
+			want: "이.txt",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := "Content-Type: application/octet-stream\r\n" +
+				"Content-Disposition: " + tc.cd + "\r\n" +
+				"\r\nbody"
+			root, err := enmime.ReadParts(strings.NewReader(raw))
+			if err != nil {
+				t.Fatalf("ReadParts: %v", err)
+			}
+			if root.FileName != tc.want {
+				t.Errorf("FileName got %q, want %q", root.FileName, tc.want)
+			}
+		})
+	}
+}
+
 // TestRFC2047FilenameWithQuote verifies that an RFC 2047 encoded-word filename whose decoded
 // payload contains a double quote does not swallow the remaining parameters of the
 // Content-Disposition header. Reproduces https://github.com/jhillyerd/enmime/issues/384
