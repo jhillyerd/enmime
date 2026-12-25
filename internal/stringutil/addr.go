@@ -73,6 +73,15 @@ func EnsureCommaDelimitedAddresses(s string) string {
 		}
 
 		if r == '<' {
+			if inDomain && !inQuotes && !inAngles {
+				// An unquoted address is the display name, as in
+				// "joe@example.com <joe@example.com>". Quote it.
+				if before, name, ok := splitBareName(sb.String()); ok {
+					sb.Reset()
+					sb.WriteString(before + `"` + strings.ReplaceAll(name, `\`, `\\`) + `" `)
+					inDomain = false
+				}
+			}
 			inAngles = true
 			sb.WriteRune(r)
 			continue
@@ -138,6 +147,12 @@ func EnsureCommaDelimitedAddresses(s string) string {
 					continue
 				}
 				if r == ' ' && !inAngles {
+					if strings.HasPrefix(s[i:], " <") {
+						if _, _, ok := splitBareName(sb.String()); ok {
+							// Leave the display name to be quoted at the angle bracket.
+							continue
+						}
+					}
 					// The address ends here. Keep a comment that follows it, as in
 					// "joe@example.com (Joe)", and only add a comma if another address
 					// follows, after the comment.
@@ -164,6 +179,17 @@ func EnsureCommaDelimitedAddresses(s string) string {
 		sb.WriteRune(r)
 	}
 	return sb.String()
+}
+
+// splitBareName splits s before its last address, if that one has no quotes, comments or
+// angle brackets, and so may be the display name of the angle-addr that follows s.
+func splitBareName(s string) (before, name string, ok bool) {
+	start := strings.LastIndexAny(s, ",;:\"()<>") + 1
+	if start > 0 && !strings.ContainsRune(",;:", rune(s[start-1])) {
+		return "", "", false
+	}
+	name = strings.TrimLeft(s[start:], " ")
+	return s[:len(s)-len(name)], name, true
 }
 
 // skipCFWS returns s without its leading spaces and comments.
