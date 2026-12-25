@@ -242,6 +242,11 @@ func TestRfc2047DecodeBrokenWord(t *testing.T) {
 			want:  "=?UTF-8?B?SGktoyouandme",
 		},
 		{
+			label: "unterminated word, equals in text",
+			in:    "=?UTF-8?B?SGk?? and a = b",
+			want:  "=?UTF-8?B?SGk??anda=b",
+		},
+		{
 			label: "unterminated word at the end",
 			in:    "Hello to =?UTF-8?B?SGk=",
 			want:  "Hello to =?UTF-8?B?SGk=",

@@ -137,7 +137,7 @@ func rfc2047Recurse(s string) (string, error) {
 // rfc2047Word matches an encoded word that may have whitespace inside it.  A word that is never
 // terminated runs to the end of the string.
 var rfc2047Word = regexp.MustCompile(
-	`(?s)=\?[^?=]*\?[\r\n ]*[bBqQ][\r\n ]*\?.*?(\?[^?=]*=|$)`)
+	`(?s)=\?[^?=]*\?[\r\n ]*[bBqQ][\r\n ]*\?.*?(\?[\r\n ]*=|$)`)
 
 // rfc2047Whitespace removes the characters that must not appear inside an encoded word.
 var rfc2047Whitespace = strings.NewReplacer("\n", "", "\r", "", " ", "")
