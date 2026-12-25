@@ -37,7 +37,7 @@ func EnsureCommaDelimitedAddresses(s string) string {
 	inAngles := false
 	inGroup := false
 	commentDepth := 0
-	sb := strings.Builder{}
+	sb := bytes.Buffer{}
 	skipTo := 0
 	for i, r := range s {
 		if i < skipTo {
@@ -76,9 +76,10 @@ func EnsureCommaDelimitedAddresses(s string) string {
 			if inDomain && !inQuotes && !inAngles {
 				// An unquoted address is the display name, as in
 				// "joe@example.com <joe@example.com>". Quote it.
-				if before, name, ok := splitBareName(sb.String()); ok {
-					sb.Reset()
-					sb.WriteString(before + `"` + strings.ReplaceAll(name, `\`, `\\`) + `" `)
+				if start, ok := bareNameStart(sb.Bytes()); ok {
+					name := strings.ReplaceAll(string(sb.Bytes()[start:]), `\`, `\\`)
+					sb.Truncate(start)
+					sb.WriteString(`"` + name + `" `)
 					inDomain = false
 				}
 			}
@@ -148,7 +149,7 @@ func EnsureCommaDelimitedAddresses(s string) string {
 				}
 				if r == ' ' && !inAngles {
 					if strings.HasPrefix(s[i:], " <") {
-						if _, _, ok := splitBareName(sb.String()); ok {
+						if _, ok := bareNameStart(sb.Bytes()); ok {
 							// Leave the display name to be quoted at the angle bracket.
 							continue
 						}
@@ -181,15 +182,23 @@ func EnsureCommaDelimitedAddresses(s string) string {
 	return sb.String()
 }
 
-// splitBareName splits s before its last address, if that one has no quotes, comments or
-// angle brackets, and so may be the display name of the angle-addr that follows s.
-func splitBareName(s string) (before, name string, ok bool) {
-	start := strings.LastIndexAny(s, ",;:\"()<>") + 1
-	if start > 0 && !strings.ContainsRune(",;:", rune(s[start-1])) {
-		return "", "", false
+// bareNameStart returns where the last address in b starts, along with any words before it. It
+// is only ok if that part has no quotes, comments or angle brackets, and so may be the display
+// name of the angle-addr that follows b.
+func bareNameStart(b []byte) (start int, ok bool) {
+	// Look for the separator before the at sign, as a domain literal may contain colons.
+	at := bytes.LastIndexByte(b, '@')
+	if at < 0 || bytes.ContainsAny(b[at:], "\"()<>") {
+		return 0, false
 	}
-	name = strings.TrimLeft(s[start:], " ")
-	return s[:len(s)-len(name)], name, true
+	start = bytes.LastIndexAny(b[:at], ",;:\"()<>") + 1
+	if start > 0 && !bytes.ContainsRune([]byte(",;:"), rune(b[start-1])) {
+		return 0, false
+	}
+	for b[start] == ' ' {
+		start++
+	}
+	return start, true
 }
 
 // skipCFWS returns s without its leading spaces and comments.

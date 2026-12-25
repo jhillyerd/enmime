@@ -181,6 +181,14 @@ func TestCommaDelimitedAddressLists(t *testing.T) {
 			want: `"Joe joe@company.com" <joe@company.com>`,
 		},
 		{
+			have: `joe@[::ffff:192.0.2.1] <joe@company.com>`,
+			want: `"joe@[::ffff:192.0.2.1]" <joe@company.com>`,
+		},
+		{
+			have: `Team: joe@[IPv6:2001:db8::1] <joe@company.com>;`,
+			want: `Team: "joe@[IPv6:2001:db8::1]" <joe@company.com>;`,
+		},
+		{
 			have: `Joe <joe@company.com>, other@company.com <other@company.com>; third@company.com <third@company.com>`,
 			want: `Joe <joe@company.com>, "other@company.com" <other@company.com>, "third@company.com" <third@company.com>`,
 		},
