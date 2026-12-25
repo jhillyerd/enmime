@@ -232,6 +232,11 @@ func TestRfc2047DecodeBrokenWord(t *testing.T) {
 			want:  "Hi there to you",
 		},
 		{
+			label: "space in intact Q word after a broken word",
+			in:    "=?UTF-8? B?SGkh?= and =?UTF-8?Q?Hi there?= to you",
+			want:  "Hi! and Hi there to you",
+		},
+		{
 			label: "intact words",
 			in:    "=?UTF-8?B?SGk=?= to =?UTF-8?Q?Bob_B?= and me",
 			want:  "Hi to Bob B and me",

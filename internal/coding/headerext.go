@@ -143,7 +143,13 @@ var rfc2047Word = regexp.MustCompile(
 var rfc2047Whitespace = strings.NewReplacer("\n", "", "\r", "", " ", "")
 
 // fixRFC2047String removes the following characters from the encoded words of an RFC2047
-// string: '\n', '\r' and ' '.  The text around the encoded words is left alone.
+// string: '\n', '\r' and ' '.  The text around the encoded words is left alone, and so are encoded
+// words that can already be decoded.
 func fixRFC2047String(s string) string {
-	return rfc2047Word.ReplaceAllStringFunc(s, rfc2047Whitespace.Replace)
+	return rfc2047Word.ReplaceAllStringFunc(s, func(word string) string {
+		if DecodeExtHeader(word) != word {
+			return word
+		}
+		return rfc2047Whitespace.Replace(word)
+	})
 }
