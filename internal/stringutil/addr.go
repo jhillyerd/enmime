@@ -192,7 +192,7 @@ func bareNameStart(b []byte) (start int, ok bool) {
 		return 0, false
 	}
 	start = bytes.LastIndexAny(b[:at], ",;:\"()<>") + 1
-	if start > 0 && !bytes.ContainsRune([]byte(",;:"), rune(b[start-1])) {
+	if start > 0 && !strings.ContainsRune(",;:", rune(b[start-1])) {
 		return 0, false
 	}
 	for b[start] == ' ' {
