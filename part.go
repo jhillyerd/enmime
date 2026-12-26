@@ -447,9 +447,9 @@ func (p *Part) Clone(parent *Part) *Part {
 		Charset:                 p.Charset,
 		OrigCharset:             p.OrigCharset,
 		ContentTransferEncoding: p.ContentTransferEncoding,
-		Errors:                  p.Errors,
-		Content:                 p.Content,
-		Epilogue:                p.Epilogue,
+		Errors:                  slices.Clone(p.Errors),
+		Content:                 slices.Clone(p.Content),
+		Epilogue:                slices.Clone(p.Epilogue),
 		parser:                  p.parser,
 		encoder:                 p.encoder,
 	}

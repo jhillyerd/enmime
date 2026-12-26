@@ -1504,6 +1504,11 @@ func TestCloneEnvelopeIsIndependent(t *testing.T) {
 	name := e.OtherParts[0].FileName
 	clone.OtherParts[0].FileName = "changed.bin"
 	assert.Equal(t, name, e.OtherParts[0].FileName)
+
+	require.NotEmpty(t, e.OtherParts[0].Content)
+	content := string(e.OtherParts[0].Content)
+	clone.OtherParts[0].Content[0] ^= 0xff
+	assert.Equal(t, content, string(e.OtherParts[0].Content))
 	assert.NotNil(t, clone.Root.DepthMatchFirst(func(p *enmime.Part) bool { return p == clone.OtherParts[0] }),
 		"OtherParts should point into the cloned tree")
 }

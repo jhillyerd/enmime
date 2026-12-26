@@ -1135,6 +1135,9 @@ func TestClonePartIsIndependent(t *testing.T) {
 	p.FileModDate = time.Date(2020, 1, 2, 3, 4, 0, 0, time.UTC)
 	p.OrigCharset = "iso-8859-1"
 	p.Header.Set("X-Test", "original")
+	p.Content = []byte("original content")
+	p.Epilogue = []byte("original epilogue")
+	p.Errors = []*enmime.Error{{Name: "original"}}
 
 	clone := p.Clone(nil)
 	assert.Equal(t, p.ContentTypeParams, clone.ContentTypeParams)
@@ -1143,8 +1146,14 @@ func TestClonePartIsIndependent(t *testing.T) {
 
 	clone.ContentTypeParams["method"] = "CANCEL"
 	clone.Header.Set("X-Test", "changed")
+	clone.Content[0] = 'X'
+	clone.Epilogue[0] = 'X'
+	clone.Errors[0] = &enmime.Error{Name: "changed"}
 	assert.Equal(t, "REQUEST", p.ContentTypeParams["method"])
 	assert.Equal(t, "original", p.Header.Get("X-Test"))
+	assert.Equal(t, "original content", string(p.Content))
+	assert.Equal(t, "original epilogue", string(p.Epilogue))
+	assert.Equal(t, "original", p.Errors[0].Name)
 }
 
 func TestHtmlPartHasBoundary(t *testing.T) {
