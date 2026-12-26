@@ -467,6 +467,11 @@ func ReadParts(r io.Reader) (*Part, error) {
 // ReadParts reads a MIME document from the provided reader and parses it into tree of Part objects.
 func (p Parser) ReadParts(r io.Reader) (*Part, error) {
 	br := bufio.NewReader(r)
+	// A UTF-8 byte order mark before the first header line would otherwise become part of the first
+	// header's name, causing that header to be reported as malformed and dropped.
+	if bom, err := br.Peek(3); err == nil && bytes.Equal(bom, []byte("\xef\xbb\xbf")) {
+		_, _ = br.Discard(3)
+	}
 	root := &Part{PartID: "0", parser: &p}
 
 	// Read header; top-level default CT is text/plain us-ascii according to RFC 822.
