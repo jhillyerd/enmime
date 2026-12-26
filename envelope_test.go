@@ -2045,3 +2045,33 @@ func TestEnvelopeSetAddressHeaderSendRoundTrip(t *testing.T) {
 
 	test.DiffGolden(t, sender.msg, "testdata", "encode", "envelope-set-address-header-send.golden")
 }
+
+func TestReadEnvelopeUTF8BOM(t *testing.T) {
+	const bom = "\xef\xbb\xbf"
+	const msg = "From: a@b.com\r\nSubject: hi\r\nContent-Type: text/plain\r\n\r\nbody"
+
+	for _, tc := range []struct{ name, in string }{
+		{"plain", msg},
+		{"bom", bom + msg},
+		{"bom lf", bom + strings.ReplaceAll(msg, "\r\n", "\n")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, err := enmime.ReadEnvelope(strings.NewReader(tc.in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := e.GetHeader("From"), "a@b.com"; got != want {
+				t.Errorf("From = %q, want %q", got, want)
+			}
+			if got, want := e.GetHeader("Subject"), "hi"; got != want {
+				t.Errorf("Subject = %q, want %q", got, want)
+			}
+			if got, want := e.Text, "body"; got != want {
+				t.Errorf("Text = %q, want %q", got, want)
+			}
+			if len(e.Errors) != 0 {
+				t.Errorf("Errors = %v, want none", e.Errors)
+			}
+		})
+	}
+}
