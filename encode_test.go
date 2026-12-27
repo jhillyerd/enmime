@@ -1020,3 +1020,16 @@ func TestEncodePartContentReaderMessage(t *testing.T) {
 	assert.Equal(t, "8bit", p.Header.Get("Content-Transfer-Encoding"))
 	assert.Contains(t, b.String(), "\r\n\r\n"+content)
 }
+
+// TestEncodePartContentReaderMessageWrappedEOF verifies that a wrapped io.EOF ends a message read
+// from a ContentReader, as it does for content that is streamed.
+func TestEncodePartContentReaderMessageWrappedEOF(t *testing.T) {
+	content := "Subject: forwarded\r\n\r\nhello\r\n"
+	p := enmime.NewPart("message/rfc822")
+	p.ContentReader = &wrappedEOFContentReader{data: []byte(content)}
+
+	b := &bytes.Buffer{}
+	require.NoError(t, p.Encode(b))
+
+	assert.Contains(t, b.String(), "\r\n\r\n"+content)
+}

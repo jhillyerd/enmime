@@ -62,7 +62,8 @@ func (p *Part) encode(writer io.Writer, boundary string) error {
 		isMessage := strings.HasPrefix(strings.ToLower(p.ContentType), "message/")
 		if forced != teBase64 && (forced != teRaw || isMessage) {
 			all, err := io.ReadAll(p.ContentReader)
-			if err != nil {
+			// io.ReadAll only treats an unwrapped io.EOF as success.
+			if err != nil && !errors.Is(err, io.EOF) {
 				return err
 			}
 			p.Content = all
