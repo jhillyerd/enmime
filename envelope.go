@@ -101,7 +101,7 @@ func removeHeaderKeyOrder(order []string, key string) []string {
 }
 
 func (e *Envelope) noteHeaderKey(name string) {
-	key := inttp.CanonicalEmailMIMEHeaderKey(name)
+	key := textproto.CanonicalMIMEHeaderKey(name)
 	e.headerOrder = appendHeaderKey(e.headerOrder, key)
 	if e.Root != nil && e.header == &e.Root.Header {
 		e.Root.headerOrder = appendHeaderKey(e.Root.headerOrder, key)
@@ -109,7 +109,7 @@ func (e *Envelope) noteHeaderKey(name string) {
 }
 
 func (e *Envelope) removeHeaderKey(name string) {
-	key := inttp.CanonicalEmailMIMEHeaderKey(name)
+	key := textproto.CanonicalMIMEHeaderKey(name)
 	e.headerOrder = removeHeaderKeyOrder(e.headerOrder, key)
 	if e.Root != nil && e.header == &e.Root.Header {
 		e.Root.headerOrder = removeHeaderKeyOrder(e.Root.headerOrder, key)

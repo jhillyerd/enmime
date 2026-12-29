@@ -2260,3 +2260,48 @@ func TestEnvelopeSetHeaderEmptyValueDoesNotRecordOrder(t *testing.T) {
 		t.Fatalf("expected X-Earlier before X-Late in encoded message:\n%s", encoded)
 	}
 }
+
+func TestEnvelopeHeaderOrderUsesMapCanonicalization(t *testing.T) {
+	raw := "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nbody\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// "X-foo@bar" contains '@', where net/textproto and email canonicalization diverge:
+	// stdlib keeps it unchanged, while the internal email canonicalizer upper-cases after '-'.
+	// Order tracking must use the same canonicalization as the header map mutation.
+	if err := e.AddHeader("X-foo@bar", "value"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddHeader("A-After", "second"); err != nil {
+		t.Fatal(err)
+	}
+
+	got := e.GetHeaderKeys()
+	want := []string{"Mime-Version", "Content-Type", "X-foo@bar", "A-After"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() = %v, want %v", got, want)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	encoded := b.String()
+	xPos := strings.Index(encoded, "X-foo@bar:")
+	aPos := strings.Index(encoded, "A-After:")
+	if xPos < 0 || aPos < 0 || xPos > aPos {
+		t.Fatalf("expected X-foo@bar before A-After in encoded message:\n%s", encoded)
+	}
+
+	// Removal must also match the same canonicalization rule.
+	if err := e.DeleteHeader("X-foo@bar"); err != nil {
+		t.Fatal(err)
+	}
+	got = e.GetHeaderKeys()
+	want = []string{"Mime-Version", "Content-Type", "A-After"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after delete = %v, want %v", got, want)
+	}
+}
