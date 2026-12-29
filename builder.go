@@ -257,7 +257,7 @@ func (p MailBuilder) AddFileAttachment(path string) MailBuilder {
 		return p
 	}
 	name := filepath.Base(path)
-	ctype := mime.TypeByExtension(filepath.Ext(name))
+	ctype := typeByFileName(name)
 	return p.AddAttachment(b, ctype, name)
 }
 
@@ -292,7 +292,7 @@ func (p MailBuilder) AddFileInline(path string) MailBuilder {
 		return p
 	}
 	name := filepath.Base(path)
-	ctype := mime.TypeByExtension(filepath.Ext(name))
+	ctype := typeByFileName(name)
 	return p.AddInline(b, ctype, name, name)
 }
 
@@ -327,8 +327,17 @@ func (p MailBuilder) AddFileOtherPart(path string) MailBuilder {
 		return p
 	}
 	name := filepath.Base(path)
-	ctype := mime.TypeByExtension(filepath.Ext(name))
+	ctype := typeByFileName(name)
 	return p.AddOtherPart(b, ctype, name, name)
+}
+
+// typeByFileName detects a content type from the extension of name.  A file of unknown type is
+// binary: without a content type it would be encoded as text, which changes its line endings.
+func typeByFileName(name string) string {
+	if ctype := mime.TypeByExtension(filepath.Ext(name)); ctype != "" {
+		return ctype
+	}
+	return ctAppOctetStream
 }
 
 // Build performs some basic validations, then constructs a tree of Part structs from the configured

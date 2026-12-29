@@ -3,6 +3,7 @@ package enmime_test
 import (
 	"bytes"
 	"net/mail"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -754,6 +755,36 @@ func TestBuilderAddFileAttachment(t *testing.T) {
 	p = root.DepthMatchFirst(func(p *enmime.Part) bool { return p.ContentType == ctype })
 	if p == nil {
 		t.Fatalf("Did not find a %q part", ctype)
+	}
+}
+
+// TestBuilderAddFileUnknownType checks that a file whose extension has no known content type is
+// sent as binary, with its line endings unchanged.
+func TestBuilderAddFileUnknownType(t *testing.T) {
+	want := []byte("line 1\nline 2\rline 3 = \xff\n")
+	path := filepath.Join(t.TempDir(), "file.enmime-unknown")
+	require.NoError(t, os.WriteFile(path, want, 0o600))
+
+	p, err := enmime.Builder().
+		From("", "a@example.com").
+		To("", "b@example.com").
+		AddFileAttachment(path).
+		AddFileInline(path).
+		AddFileOtherPart(path).
+		Build()
+	require.NoError(t, err)
+	b := &bytes.Buffer{}
+	require.NoError(t, p.Encode(b))
+	root, err := enmime.ReadParts(b)
+	require.NoError(t, err)
+
+	parts := root.DepthMatchAll(func(p *enmime.Part) bool {
+		return p.FileName == "file.enmime-unknown"
+	})
+	require.Len(t, parts, 3)
+	for _, part := range parts {
+		assert.Equal(t, "application/octet-stream", part.ContentType)
+		assert.Equal(t, want, part.Content)
 	}
 }
 
