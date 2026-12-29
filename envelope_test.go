@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/mail"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -2077,4 +2078,130 @@ func TestEnvelopeSetAddressHeaderSendRoundTrip(t *testing.T) {
 	}
 
 	test.DiffGolden(t, sender.msg, "testdata", "encode", "envelope-set-address-header-send.golden")
+}
+
+func TestEnvelopeGetHeaderKeysPreservesOrder(t *testing.T) {
+	// Intentionally non-alphabetical order.
+	raw := "X-Z-Last: z\r\n" +
+		"Subject: Hello\r\n" +
+		"From: sender@example.com\r\n" +
+		"To: rcpt@example.com\r\n" +
+		"X-A-First: a\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"X-Z-Last",
+		"Subject",
+		"From",
+		"To",
+		"X-A-First",
+		"Mime-Version",
+		"Content-Type",
+	}
+	got := e.GetHeaderKeys()
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() order = %v, want %v", got, want)
+	}
+}
+
+func TestEnvelopeEncodePreservesHeaderOrder(t *testing.T) {
+	raw := "X-Z-Last: z\r\n" +
+		"Subject: Hello\r\n" +
+		"From: sender@example.com\r\n" +
+		"To: rcpt@example.com\r\n" +
+		"X-A-First: a\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	encoded := b.String()
+
+	// Headers should appear in original order (before the blank line).
+	headerSection := encoded
+	if idx := strings.Index(encoded, "\r\n\r\n"); idx >= 0 {
+		headerSection = encoded[:idx]
+	}
+	wantOrder := []string{
+		"X-Z-Last:",
+		"Subject:",
+		"From:",
+		"To:",
+		"X-A-First:",
+		"Mime-Version:",
+		"Content-Type:",
+	}
+	last := -1
+	for _, name := range wantOrder {
+		pos := strings.Index(headerSection, name)
+		if pos < 0 {
+			t.Fatalf("encoded header missing %q\n%s", name, encoded)
+		}
+		if pos <= last {
+			t.Fatalf("header %q out of order in encoded message\n%s", name, encoded)
+		}
+		last = pos
+	}
+}
+
+func TestEnvelopeHeaderOrderDuplicateAndMixedCase(t *testing.T) {
+	raw := "X-First: one\r\n" +
+		"Received: by a.example; Tue, 1 Jan 2019 00:00:00 +0000\r\n" +
+		"subject: hello\r\n" +
+		"RECEIVED: by b.example; Tue, 1 Jan 2019 00:01:00 +0000\r\n" +
+		"X-Last: two\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Duplicate header keys should appear once, in first-seen position.
+	got := e.GetHeaderKeys()
+	want := []string{"X-First", "Received", "Subject", "X-Last", "Mime-Version", "Content-Type"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() order = %v, want %v", got, want)
+	}
+
+	values := e.GetHeaderValues("Received")
+	if len(values) != 2 {
+		t.Fatalf("Received value count = %d, want 2; values=%v", len(values), values)
+	}
+	if !strings.Contains(values[0], "a.example") || !strings.Contains(values[1], "b.example") {
+		t.Fatalf("Received values not preserved in order: %v", values)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	encoded := b.String()
+	// Both Received values must be present after encoding.
+	if !strings.Contains(encoded, "by a.example") || !strings.Contains(encoded, "by b.example") {
+		t.Fatalf("encoded message lost Received values:\n%s", encoded)
+	}
+	// Key order preserved: X-First before Subject before X-Last.
+	xFirst := strings.Index(encoded, "X-First:")
+	subject := strings.Index(encoded, "Subject:")
+	xLast := strings.Index(encoded, "X-Last:")
+	if !(xFirst >= 0 && subject > xFirst && xLast > subject) {
+		t.Fatalf("encoded header order not preserved:\n%s", encoded)
+	}
 }

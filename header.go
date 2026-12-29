@@ -107,10 +107,21 @@ func ParseAddressList(list string) ([]*mail.Address, error) {
 // textproto.MIMEHeader. Header parse warnings & errors will be added to
 // ErrorCollector, io errors will be returned directly.
 func ReadHeader(r *bufio.Reader, p ErrorCollector) (textproto.MIMEHeader, error) {
+	header, _, err := ReadHeaderWithOrder(r, p)
+	return header, err
+}
+
+// ReadHeaderWithOrder reads a block of SMTP or MIME headers and returns a
+// textproto.MIMEHeader along with the header keys in the order they were
+// first encountered. Header parse warnings & errors will be added to
+// ErrorCollector, io errors will be returned directly.
+func ReadHeaderWithOrder(r *bufio.Reader, p ErrorCollector) (textproto.MIMEHeader, []string, error) {
 	// buf holds the massaged output for textproto.Reader.ReadMIMEHeader()
 	buf := &bytes.Buffer{}
 	tp := inttp.NewReader(r)
 	firstHeader := true
+	var order []string
+	seen := map[string]struct{}{}
 line:
 	for {
 		// Pull out each line of the headers as a temporary slice s
@@ -160,6 +171,11 @@ line:
 			}
 
 			s = inttp.TrimBytes(s)
+			key := inttp.CanonicalEmailMIMEHeaderKey(string(s[:firstColon]))
+			if _, ok := seen[key]; !ok {
+				seen[key] = struct{}{}
+				order = append(order, key)
+			}
 			buf.Write(s)
 			firstHeader = false
 		} else {
@@ -180,11 +196,11 @@ line:
 	buf.Write([]byte{'\r', '\n'})
 	tr := inttp.NewReader(bufio.NewReader(buf))
 	header, err := tr.ReadEmailMIMEHeader()
-	return textproto.MIMEHeader(header), errors.WithStack(err)
+	return textproto.MIMEHeader(header), order, errors.WithStack(err)
 }
 
 // readHeader reads a block of SMTP or MIME headers and returns a textproto.MIMEHeader.
 // Header parse warnings & errors will be added to p.Errors, io errors will be returned directly.
-func readHeader(r *bufio.Reader, p *Part) (textproto.MIMEHeader, error) {
-	return ReadHeader(r, &partErrorCollector{p})
+func readHeader(r *bufio.Reader, p *Part) (textproto.MIMEHeader, []string, error) {
+	return ReadHeaderWithOrder(r, &partErrorCollector{p})
 }

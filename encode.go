@@ -227,15 +227,38 @@ func (p *Part) setupMIMEHeaders() transferEncoding {
 	return cte
 }
 
+func orderedHeaderKeys(header textproto.MIMEHeader, order []string) []string {
+	seen := make(map[string]struct{}, len(header))
+	keys := make([]string, 0, len(header))
+	for _, k := range order {
+		if _, ok := header[k]; ok {
+			if _, dup := seen[k]; !dup {
+				keys = append(keys, k)
+				seen[k] = struct{}{}
+			}
+		}
+	}
+	var extra []string
+	for k := range header {
+		if _, ok := seen[k]; !ok {
+			extra = append(extra, k)
+		}
+	}
+	// No recorded order (e.g. programmatically constructed part): keep legacy
+	// deterministic sorted output. When order is known, preserve it and append
+	// only unknown keys in sorted order.
+	sort.Strings(extra)
+	if len(order) == 0 {
+		return extra
+	}
+	return append(keys, extra...)
+}
+
 // encodeHeader writes out a sorted list of headers.
 func (p *Part) encodeHeader(b *bufio.Writer) error {
-	keys := make([]string, 0, len(p.Header))
-	for k := range p.Header {
-		keys = append(keys, k)
-	}
+	keys := orderedHeaderKeys(p.Header, p.headerOrder)
 	rawContent := p.parser != nil && p.parser.rawContent
 
-	sort.Strings(keys)
 	for _, k := range keys {
 		for _, v := range p.Header[k] {
 			encv := v
