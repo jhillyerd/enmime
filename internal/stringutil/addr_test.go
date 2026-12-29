@@ -168,6 +168,38 @@ func TestCommaDelimitedAddressLists(t *testing.T) {
 			have: `"Joe @ Company" <  joe@company.com  >;< other@company.com     >`,
 			want: `"Joe @ Company" <joe@company.com>,<other@company.com>`,
 		},
+		{
+			have: `joe@company.com <joe@company.com>`,
+			want: `"joe@company.com" <joe@company.com>`,
+		},
+		{
+			have: `joe@company.com<joe@company.com>`,
+			want: `"joe@company.com" <joe@company.com>`,
+		},
+		{
+			have: `Joe joe@company.com <joe@company.com>`,
+			want: `"Joe joe@company.com" <joe@company.com>`,
+		},
+		{
+			have: `joe@[::ffff:192.0.2.1] <joe@company.com>`,
+			want: `"joe@[::ffff:192.0.2.1]" <joe@company.com>`,
+		},
+		{
+			have: `Team: joe@[IPv6:2001:db8::1] <joe@company.com>;`,
+			want: `Team: "joe@[IPv6:2001:db8::1]" <joe@company.com>;`,
+		},
+		{
+			have: `Joe <joe@company.com>, other@company.com <other@company.com>; third@company.com <third@company.com>`,
+			want: `Joe <joe@company.com>, "other@company.com" <other@company.com>, "third@company.com" <third@company.com>`,
+		},
+		{
+			have: `Team: joe@company.com <joe@company.com>;`,
+			want: `Team: "joe@company.com" <joe@company.com>;`,
+		},
+		{
+			have: `joe@company.com (Joe) <other@company.com>`,
+			want: `joe@company.com (Joe), <other@company.com>`,
+		},
 	}
 	for _, tt := range testData {
 		t.Run(tt.have, func(t *testing.T) {

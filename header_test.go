@@ -79,6 +79,40 @@ func TestParseAddressListResult(t *testing.T) {
 			},
 		},
 		{
+			`info@example.com <info@example.com>`,
+			[]*mail.Address{{
+				Name:    "info@example.com",
+				Address: "info@example.com",
+			}},
+		},
+		{
+			`info@example.com<info@example.com>, Bob bob@example.com <bob@example.com>`,
+			[]*mail.Address{
+				{
+					Name:    "info@example.com",
+					Address: "info@example.com",
+				},
+				{
+					Name:    "Bob bob@example.com",
+					Address: "bob@example.com",
+				},
+			},
+		},
+		{
+			`Bob bob@example.com <bob@example.com>`,
+			[]*mail.Address{{
+				Name:    "Bob bob@example.com",
+				Address: "bob@example.com",
+			}},
+		},
+		{
+			`sales@example.com <noreply@example.net>`,
+			[]*mail.Address{{
+				Name:    "sales@example.com",
+				Address: "noreply@example.net",
+			}},
+		},
+		{
 			`=?big5?Q?ext-encoding-without-comma?= <ext-encoding-wo-comma@example.com> <other@example.com>`,
 			[]*mail.Address{
 				{
