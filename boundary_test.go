@@ -97,6 +97,18 @@ func TestBoundaryReader(t *testing.T) {
 			boundary: "STOPHERE",
 			want:     "good\r\n --STOPHERE--",
 		},
+		{
+			// Only transport padding may follow the closing "--": a line
+			// such as "--STOPHERE--suffix" is body text, not a terminator.
+			input:    "good\r\n--STOPHERE--suffix\r\nmore\r\n--STOPHERE--\r\nafter",
+			boundary: "STOPHERE",
+			want:     "good\r\n--STOPHERE--suffix\r\nmore",
+		},
+		{
+			input:    "good\n--STOPHERE---\nmore\n--STOPHERE--\nafter",
+			boundary: "STOPHERE",
+			want:     "good\n--STOPHERE---\nmore",
+		},
 	}
 
 	for _, tt := range ttable {
