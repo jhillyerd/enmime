@@ -2201,7 +2201,7 @@ func TestEnvelopeHeaderOrderDuplicateAndMixedCase(t *testing.T) {
 	xFirst := strings.Index(encoded, "X-First:")
 	subject := strings.Index(encoded, "Subject:")
 	xLast := strings.Index(encoded, "X-Last:")
-	if !(xFirst >= 0 && subject > xFirst && xLast > subject) {
+	if xFirst < 0 || subject <= xFirst || xLast <= subject {
 		t.Fatalf("encoded header order not preserved:\n%s", encoded)
 	}
 }
