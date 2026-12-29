@@ -134,7 +134,9 @@ func (b *boundaryReader) Read(dest []byte) (n int, err error) {
 
 			if check {
 				var peek []byte
-				peek, err = b.r.Peek(len(b.nlPrefix) + padding + 1)
+				// Peek one byte past the closing "--" as well, so isTerminator
+				// can tell "--BOUNDARY--" from "--BOUNDARY--suffix".
+				peek, err = b.r.Peek(len(b.nlPrefix) + padding + 2)
 				switch {
 				case err == nil:
 					// A lone CR is not a line break (RFC 2046 §5.1.1 requires CRLF), so
@@ -163,6 +165,21 @@ func (b *boundaryReader) Read(dest []byte) (n int, err error) {
 						}
 					}
 				case errors.Is(err, io.EOF):
+					// Peek returns the bytes that remain even when there
+					// are fewer than requested: a delimiter or terminator
+					// at the very end of the input (with no byte after
+					// the closing "--") still ends the part.
+					if len(peek) > padding && (padding != 2 || (len(peek) > 1 && peek[1] == '\n')) &&
+						(b.isDelimiter(peek[padding:]) || b.isTerminator(peek[padding:])) {
+						b.atEnd = true
+						n, err = b.buffer.Read(dest)
+						switch err {
+						case nil, io.EOF:
+							return n, io.EOF
+						default:
+							return 0, errors.WithStack(err)
+						}
+					}
 					// We have reached the end without finding a boundary,
 					// so we flag the boundary reader to add an error to
 					// the errors slice and write what we have to the buffer.
@@ -270,8 +287,25 @@ func (b *boundaryReader) isDelimiter(buf []byte) bool {
 	return len(buf) > 0 && unicode.IsSpace(rune(buf[0]))
 }
 
-// isTerminator returns true for --BOUNDARY--. As with isDelimiter, buf must
-// begin at the start of a line.
+// isTerminator returns true for --BOUNDARY-- followed by transport
+// padding and a line break (RFC 2046 section 5.1.1). Trailing
+// punctuation that cannot occur in a boundary, such as the ">" some
+// senders append, is also accepted. But a line such as
+// --BOUNDARY--suffix, where a boundary character follows the closing
+// "--", is body text that merely starts with the closing delimiter,
+// not the terminator. As with isDelimiter, buf must begin at the start
+// of a line.
 func (b *boundaryReader) isTerminator(buf []byte) bool {
-	return bytes.HasPrefix(buf, b.final)
+	if !bytes.HasPrefix(buf, b.final) {
+		return false
+	}
+	buf = buf[len(b.final):]
+	if len(buf) == 0 {
+		return true
+	}
+	// bchars from RFC 2046 section 5.1.1: the characters a boundary
+	// itself may contain, so one of them here extends the token.
+	c := buf[0]
+	return !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' ||
+		bytes.IndexByte([]byte("'()+_,-./:=?"), c) >= 0)
 }
