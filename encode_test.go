@@ -92,6 +92,57 @@ func TestEncodePartQuotedHeaders(t *testing.T) {
 	test.DiffGolden(t, b.Bytes(), "testdata", "encode", "part-quoted-headers.golden")
 }
 
+// TestEncodeParsedContentTypeParams checks that Content-Type parameters survive parsing and encoding.
+func TestEncodeParsedContentTypeParams(t *testing.T) {
+	msg := strings.Join([]string{
+		"From: a@example.com",
+		"To: b@example.com",
+		"Content-Type: multipart/report; report-type=delivery-status; boundary=b",
+		"",
+		"--b",
+		"Content-Type: text/plain; charset=utf-8; format=flowed; delsp=yes",
+		"",
+		"text",
+		"--b",
+		`Content-Type: text/calendar; charset=utf-8; name="invite.ics"; method=REQUEST`,
+		"",
+		"BEGIN:VCALENDAR",
+		"--b--",
+		"",
+	}, "\r\n")
+	root, err := enmime.ReadParts(strings.NewReader(msg))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"report-type": "delivery-status"}, root.ContentTypeParams)
+
+	b := &bytes.Buffer{}
+	require.NoError(t, root.Encode(b))
+	got, err := enmime.ReadParts(b)
+	require.NoError(t, err)
+
+	assert.Equal(t, "b", got.Boundary)
+	assert.Equal(t, map[string]string{"report-type": "delivery-status"}, got.ContentTypeParams)
+	text := got.FirstChild
+	assert.Equal(t, map[string]string{"format": "flowed", "delsp": "yes"}, text.ContentTypeParams)
+	calendar := text.NextSibling
+	assert.Equal(t, map[string]string{"method": "REQUEST"}, calendar.ContentTypeParams)
+	assert.Equal(t, "invite.ics", calendar.FileName)
+}
+
+// TestEncodeParsedContentTypeParamsInvalid checks that a parameter which cannot be written does not
+// keep the rest of the header from being written.
+func TestEncodeParsedContentTypeParamsInvalid(t *testing.T) {
+	parser := enmime.NewParser(enmime.SetCustomParseMediaType(
+		func(string) (string, map[string]string, []string, error) {
+			return "text/plain", map[string]string{"bad name": "x", "Format": "flowed", "Charset": "x"}, nil, nil
+		}))
+	root, err := parser.ReadParts(strings.NewReader("Content-Type: text/plain\r\n\r\ntext"))
+	require.NoError(t, err)
+
+	b := &bytes.Buffer{}
+	require.NoError(t, root.Encode(b))
+	assert.Contains(t, b.String(), "Content-Type: text/plain; charset=utf-8; format=flowed\r\n")
+}
+
 func TestEncodePartQuotedPrintableHeaders(t *testing.T) {
 	p := enmime.NewPart("application/zip")
 	p.Boundary = "enmime-abcdefg0123456789"

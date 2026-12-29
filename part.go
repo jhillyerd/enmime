@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"math/rand"
+	"mime"
 	"mime/quotedprintable"
 	"net/textproto"
 	"slices"
@@ -191,10 +192,31 @@ func (p *Part) setupHeaders(r *bufio.Reader, defaultContentType string) error {
 			minvalidParams[i])
 	}
 	p.ContentType = mtype
+	p.setContentTypeParams(mparams)
 	// Set disposition, filename, charset if available.
 	p.setupContentHeaders(mparams)
 	p.Boundary = mparams[hpBoundary]
 	return nil
+}
+
+// setContentTypeParams keeps the parsed Content-Type parameters that have no field of their own, so
+// that they are not lost when the part is encoded again.
+func (p *Part) setContentTypeParams(params map[string]string) {
+	for k, v := range params {
+		k = strings.ToLower(k) // A custom parser may not have done so.
+		switch k {
+		case hpBoundary, hpCharset, hpName, hpFile:
+			continue
+		}
+		if mime.FormatMediaType(ctTextPlain, map[string]string{k: v}) == "" {
+			// A single parameter that cannot be written would cost us the whole header.
+			continue
+		}
+		if p.ContentTypeParams == nil {
+			p.ContentTypeParams = make(map[string]string)
+		}
+		p.ContentTypeParams[k] = v
+	}
 }
 
 // setupContentHeaders uses Content-Type media params and Content-Disposition headers to populate
