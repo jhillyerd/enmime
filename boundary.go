@@ -5,6 +5,7 @@ import (
 	"bytes"
 	stderrors "errors"
 	"io"
+	"strings"
 	"unicode"
 
 	"github.com/pkg/errors"
@@ -306,6 +307,6 @@ func (b *boundaryReader) isTerminator(buf []byte) bool {
 	// bchars from RFC 2046 section 5.1.1: the characters a boundary
 	// itself may contain, so one of them here extends the token.
 	c := buf[0]
-	return !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' ||
-		bytes.IndexByte([]byte("'()+_,-./:=?"), c) >= 0)
+	return (c < '0' || c > '9') && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') &&
+		strings.IndexByte("'()+_,-./:=?", c) < 0
 }
