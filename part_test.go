@@ -1,6 +1,7 @@
 package enmime_test
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -1145,6 +1146,20 @@ func TestClonePartIsIndependent(t *testing.T) {
 	clone.Header.Set("X-Test", "changed")
 	assert.Equal(t, "REQUEST", p.ContentTypeParams["method"])
 	assert.Equal(t, "original", p.Header.Get("X-Test"))
+}
+
+// TestContentIDPlusSign checks that a plus sign in a Content-ID, which RFC 5322 allows there, is
+// kept, so that the ID matches the cid URL in the HTML part.
+func TestContentIDPlusSign(t *testing.T) {
+	const cid = "img+1@example.com"
+	root, err := enmime.ReadParts(strings.NewReader(
+		"Content-Type: image/png\r\nContent-ID: <" + cid + ">\r\n\r\ndata"))
+	require.NoError(t, err)
+	assert.Equal(t, cid, root.ContentID)
+
+	b := &bytes.Buffer{}
+	require.NoError(t, root.Encode(b))
+	assert.Contains(t, b.String(), "Content-Id: <"+cid+">\r\n")
 }
 
 func TestHtmlPartHasBoundary(t *testing.T) {
