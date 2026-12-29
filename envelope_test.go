@@ -2193,16 +2193,23 @@ func TestEnvelopeHeaderOrderDuplicateAndMixedCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	encoded := b.String()
-	// Both Received values must be present after encoding.
-	if !strings.Contains(encoded, "by a.example") || !strings.Contains(encoded, "by b.example") {
-		t.Fatalf("encoded message lost Received values:\n%s", encoded)
+	// Both Received values must be present after encoding, in original value order.
+	received1 := "Received: by a.example; Tue, 1 Jan 2019 00:00:00 +0000"
+	received2 := "Received: by b.example; Tue, 1 Jan 2019 00:01:00 +0000"
+	r1 := strings.Index(encoded, received1)
+	r2 := strings.Index(encoded, received2)
+	if r1 < 0 || r2 < 0 || r1 >= r2 {
+		t.Fatalf("encoded Received headers missing or out of order: r1=%d r2=%d\n%s", r1, r2, encoded)
 	}
-	// Key order preserved: X-First before Subject before X-Last.
+	// Key order preserved: X-First before Subject before X-Last, with Received between them.
 	xFirst := strings.Index(encoded, "X-First:")
 	subject := strings.Index(encoded, "Subject:")
 	xLast := strings.Index(encoded, "X-Last:")
 	if xFirst < 0 || subject <= xFirst || xLast <= subject {
 		t.Fatalf("encoded header order not preserved:\n%s", encoded)
+	}
+	if r1 <= xFirst || r2 >= subject {
+		t.Fatalf("encoded Received headers not in expected position: xFirst=%d r1=%d r2=%d subject=%d\n%s", xFirst, r1, r2, subject, encoded)
 	}
 }
 

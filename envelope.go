@@ -38,8 +38,12 @@ func (e *Envelope) GetHeaderKeys() (headers []string) {
 	if e.header == nil {
 		return
 	}
+	order := e.headerOrder
+	if e.Root != nil && e.header == &e.Root.Header {
+		order = e.Root.headerOrder
+	}
 	seen := make(map[string]struct{}, len(*e.header))
-	for _, key := range e.headerOrder {
+	for _, key := range order {
 		if _, ok := (*e.header)[key]; ok {
 			headers = append(headers, key)
 			seen[key] = struct{}{}

@@ -196,7 +196,10 @@ line:
 	buf.Write([]byte{'\r', '\n'})
 	tr := inttp.NewReader(bufio.NewReader(buf))
 	header, err := tr.ReadEmailMIMEHeader()
-	return textproto.MIMEHeader(header), order, errors.WithStack(err)
+	if err != nil {
+		return textproto.MIMEHeader(header), nil, errors.WithStack(err)
+	}
+	return textproto.MIMEHeader(header), order, nil
 }
 
 // readHeader reads a block of SMTP or MIME headers and returns a textproto.MIMEHeader.
