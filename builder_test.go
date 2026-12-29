@@ -970,6 +970,45 @@ func TestBuilderAddOtherPart(t *testing.T) {
 	test.DiffStrings(t, gotTypes, wantTypes)
 }
 
+// TestBuilderContentTypeWithParams checks content types that carry parameters, which is what
+// mime.TypeByExtension returns for text files.
+func TestBuilderContentTypeWithParams(t *testing.T) {
+	p, err := enmime.Builder().
+		From("", "a@example.com").
+		To("", "b@example.com").
+		AddOtherPart([]byte("body {}"), "text/css; charset=utf-8", "style.css", "style").
+		AddAttachment([]byte("Caf\xe9"), "text/plain; charset=iso-8859-1", "café.txt").
+		AddAttachment([]byte("BEGIN"), "text/calendar; method=REQUEST", "invite.ics").
+		Build()
+	require.NoError(t, err)
+	b := &bytes.Buffer{}
+	require.NoError(t, p.Encode(b))
+	env, err := enmime.ReadEnvelope(b)
+	require.NoError(t, err)
+
+	require.Len(t, env.OtherParts, 1)
+	assert.Equal(t, "text/css", env.OtherParts[0].ContentType)
+	assert.Equal(t, "style.css", env.OtherParts[0].FileName)
+
+	require.Len(t, env.Attachments, 2)
+	assert.Equal(t, "Café", string(env.Attachments[0].Content))
+	assert.Equal(t, "café.txt", env.Attachments[0].FileName)
+	ctype := env.Attachments[1].Header.Get("Content-Type")
+	assert.Contains(t, ctype, "method=REQUEST")
+	assert.Contains(t, ctype, "name=invite.ics")
+}
+
+func TestNewPartContentTypeParams(t *testing.T) {
+	p := enmime.NewPart(`Multipart/Related; boundary="b c"; type="text/html"`)
+	assert.Equal(t, "multipart/related", p.ContentType)
+	assert.Equal(t, "b c", p.Boundary)
+	assert.Equal(t, map[string]string{"type": "text/html"}, p.ContentTypeParams)
+
+	p = enmime.NewPart("not a type;")
+	assert.Equal(t, "not a type;", p.ContentType)
+	assert.Empty(t, p.ContentTypeParams)
+}
+
 func TestBuilderAddFileOtherPart(t *testing.T) {
 	a := enmime.Builder().AddFileOtherPart("zzzDOESNOTEXIST")
 	err := a.Error()
