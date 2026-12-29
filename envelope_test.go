@@ -2205,3 +2205,58 @@ func TestEnvelopeHeaderOrderDuplicateAndMixedCase(t *testing.T) {
 		t.Fatalf("encoded header order not preserved:\n%s", encoded)
 	}
 }
+
+func TestEnvelopeSetHeaderEmptyValueDoesNotRecordOrder(t *testing.T) {
+	// Start from a parsed envelope with known header order.
+	raw := "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nbody\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := e.GetHeaderKeys()
+
+	// Nil/empty update on a missing key is a no-op and must not record the key.
+	if err := e.SetHeader("X-Late", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetHeader("X-Also-Late", []string{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.GetHeaderKeys(); !slices.Equal(got, base) {
+		t.Fatalf("GetHeaderKeys() after empty SetHeader = %v, want %v", got, base)
+	}
+
+	if err := e.SetHeader("X-Earlier", []string{"first"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetHeader("X-Late", []string{"second"}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := append(append([]string{}, base...), "X-Earlier", "X-Late")
+	if got := e.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() = %v, want %v", got, want)
+	}
+
+	// Empty update on an existing key must not change its value or position.
+	if err := e.SetHeader("X-Earlier", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.GetHeader("X-Earlier"); got != "first" {
+		t.Fatalf("GetHeader(X-Earlier) = %q, want %q", got, "first")
+	}
+	if got := e.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after no-op update = %v, want %v", got, want)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	encoded := b.String()
+	xEarlier := strings.Index(encoded, "X-Earlier:")
+	xLate := strings.Index(encoded, "X-Late:")
+	if xEarlier < 0 || xLate < 0 || xEarlier > xLate {
+		t.Fatalf("expected X-Earlier before X-Late in encoded message:\n%s", encoded)
+	}
+}

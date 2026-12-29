@@ -123,14 +123,19 @@ func (e *Envelope) SetHeader(name string, value []string) error {
 		return errors.New("provide non-empty header name")
 	}
 
+	wrote := false
 	for i, v := range value {
 		if i == 0 {
 			e.header.Set(name, mime.BEncoding.Encode("utf-8", v))
+			wrote = true
 			continue
 		}
 		e.header.Add(name, mime.BEncoding.Encode("utf-8", v))
+		wrote = true
 	}
-	e.noteHeaderKey(name)
+	if wrote {
+		e.noteHeaderKey(name)
+	}
 	return nil
 }
 
