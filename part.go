@@ -417,8 +417,9 @@ func (p *Part) base64CorruptInputCheck(err error) error {
 	return err
 }
 
-// Clone returns a clone of the current Part.  Headers, ContentTypeParams and the part tree are
-// copied, while the Content and Epilogue bytes and the Errors are shared with the original.
+// Clone returns a clone of the current Part.  Headers, ContentTypeParams, the Content and
+// Epilogue bytes, the Errors slice and the part tree are copied, so later edits to the clone
+// do not affect the original; the Error values in the slice are shared.
 // ContentReader is not carried over.
 func (p *Part) Clone(parent *Part) *Part {
 	if p == nil {
@@ -447,9 +448,9 @@ func (p *Part) Clone(parent *Part) *Part {
 		Charset:                 p.Charset,
 		OrigCharset:             p.OrigCharset,
 		ContentTransferEncoding: p.ContentTransferEncoding,
-		Errors:                  p.Errors,
-		Content:                 p.Content,
-		Epilogue:                p.Epilogue,
+		Errors:                  slices.Clone(p.Errors),
+		Content:                 slices.Clone(p.Content),
+		Epilogue:                slices.Clone(p.Epilogue),
 		parser:                  p.parser,
 		encoder:                 p.encoder,
 	}
