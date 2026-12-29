@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math/rand"
 	"mime/quotedprintable"
+	"net/mail"
 	"net/textproto"
 	"slices"
 	"strconv"
@@ -198,7 +199,7 @@ func (p *Part) setupHeaders(r *bufio.Reader, defaultContentType string) error {
 }
 
 // setupContentHeaders uses Content-Type media params and Content-Disposition headers to populate
-// the disposition, filename, and charset fields.
+// the disposition, filename, charset, and modification date fields.
 func (p *Part) setupContentHeaders(mediaParams map[string]string) {
 	header := inttp.MIMEHeader(p.Header)
 	// Determine content disposition, filename, character set.
@@ -217,8 +218,15 @@ func (p *Part) setupContentHeaders(mediaParams map[string]string) {
 	if p.Charset == "" {
 		p.Charset = mediaParams[hpCharset]
 	}
-	if p.FileModDate.IsZero() {
-		p.FileModDate, _ = time.Parse(time.RFC822, mediaParams[hpModDate])
+	modDate := dparams[hpModDate]
+	if modDate == "" {
+		modDate = mediaParams[hpModDate]
+	}
+	if modDate != "" {
+		// mail.ParseDate rejects some RFC 822 dates, such as "01 OCT 03 04:05 GMT".
+		if p.FileModDate, err = time.Parse(time.RFC822, modDate); err != nil {
+			p.FileModDate, _ = mail.ParseDate(modDate)
+		}
 	}
 }
 
