@@ -47,6 +47,36 @@ func TestJoinAddressMany(t *testing.T) {
 	}
 }
 
+func TestFormatAddress(t *testing.T) {
+	testData := []struct {
+		name string
+		want string
+	}{
+		{``, `<a@example.com>`},
+		{`Jose`, `"Jose" <a@example.com>`},
+		{`DOMAIN\Jose`, `"DOMAIN\\Jose" <a@example.com>`},
+		{`José`, `=?utf-8?q?Jos=C3=A9?= <a@example.com>`},
+		{`José, Ana`, `=?utf-8?b?Sm9zw6ksIEFuYQ==?= <a@example.com>`},
+		{`DOMAIN\José`, `=?utf-8?b?RE9NQUlOXEpvc8Op?= <a@example.com>`},
+		{`=?utf-8?q?\`, `"=?utf-8?q?\\" <a@example.com>`},
+	}
+	for _, tc := range testData {
+		t.Run(tc.name, func(t *testing.T) {
+			got := stringutil.FormatAddress(mail.Address{Name: tc.name, Address: "a@example.com"})
+			if got != tc.want {
+				t.Errorf("got: %q, want: %q", got, tc.want)
+			}
+			parsed, err := mail.ParseAddress(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if parsed.Name != tc.name {
+				t.Errorf("parsed name: %q, want: %q", parsed.Name, tc.name)
+			}
+		})
+	}
+}
+
 func TestCommaDelimitedAddressLists(t *testing.T) {
 	testData := []struct {
 		have string
