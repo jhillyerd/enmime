@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"math/rand"
+	"mime"
 	"mime/quotedprintable"
 	"net/textproto"
 	"slices"
@@ -67,14 +68,29 @@ type Part struct {
 	encoder *Encoder // provides encoding options
 }
 
-// NewPart creates a new Part object.
+// NewPart creates a new Part object.  Parameters in contentType, as in "text/plain; charset=utf-8",
+// are moved to the fields that hold them: Charset, Boundary, and ContentTypeParams for all others.
 func NewPart(contentType string) *Part {
-	return &Part{
+	p := &Part{
 		Header:            make(textproto.MIMEHeader),
 		ContentType:       contentType,
 		ContentTypeParams: make(map[string]string),
 		parser:            &defaultParser,
 	}
+	if !strings.Contains(contentType, ";") {
+		return p
+	}
+	mtype, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return p
+	}
+	p.ContentType = mtype
+	p.Charset = params[hpCharset]
+	p.Boundary = params[hpBoundary]
+	delete(params, hpCharset)
+	delete(params, hpBoundary)
+	maps.Copy(p.ContentTypeParams, params)
+	return p
 }
 
 // AddChild adds a child part to either FirstChild or the end of the children NextSibling chain.
