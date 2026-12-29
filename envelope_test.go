@@ -772,6 +772,39 @@ func TestParseHTMLOnlyCharsetInHeaderOnly(t *testing.T) {
 	}
 }
 
+func TestParseHTMLOnlyCharsetInMetaOnly(t *testing.T) {
+	testCases := []struct {
+		name     string
+		body     string
+		detected string
+	}{
+		{
+			name: "too short for charset detection",
+			body: "<p>Test M=FCller</p>",
+		},
+		{
+			name: "charset detected",
+			body: "<p>Sehr geehrte Frau M=FCller, vielen Dank f=FCr Ihre Anfrage und die Zusendung der Unterlagen. " +
+				"Wir melden uns in den n=E4chsten Tagen. Mit freundlichen Gr=FC=DFen</p>",
+			detected: "ISO-8859-1",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := "Content-Type: text/html\r\n" +
+				"Content-Transfer-Encoding: quoted-printable\r\n" +
+				"\r\n" +
+				"<meta charset=3D\"iso-8859-1\">\r\n" + tc.body
+			e, err := enmime.ReadEnvelope(strings.NewReader(msg))
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.detected, e.Root.Charset)
+			assert.Contains(t, e.HTML, "Müller")
+			assert.Contains(t, e.Text, "Müller")
+		})
+	}
+}
+
 func TestParseMultipartWOBoundaryFails(t *testing.T) {
 	r := test.OpenTestData("mail", "multipart-wo-boundary.raw")
 	_, err := enmime.ReadEnvelope(r)
