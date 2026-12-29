@@ -1790,6 +1790,24 @@ func TestFileModDate(t *testing.T) {
 			time.Date(2003, 10, 1, 4, 5, 0, 0, time.UTC),
 		},
 		{
+			"malformed in Content-Disposition, valid in Content-Type",
+			`application/pdf; modification-date="01 Feb 03 04:05 UTC"`,
+			`attachment; modification-date="yesterday"`,
+			time.Date(2003, 2, 1, 4, 5, 0, 0, time.UTC),
+		},
+		{
+			"PST",
+			`application/pdf`,
+			`attachment; modification-date="01 Feb 03 04:05 PST"`,
+			time.Date(2003, 2, 1, 12, 5, 0, 0, time.UTC),
+		},
+		{
+			"EDT with comment in Content-Type",
+			`application/pdf; modification-date="Thu, 20 Jun 2002 09:55:06 EDT (EDT)"`,
+			`attachment`,
+			time.Date(2002, 6, 20, 13, 55, 6, 0, time.UTC),
+		},
+		{
 			"malformed",
 			`application/pdf`,
 			`attachment; modification-date="yesterday"`,

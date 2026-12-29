@@ -218,16 +218,32 @@ func (p *Part) setupContentHeaders(mediaParams map[string]string) {
 	if p.Charset == "" {
 		p.Charset = mediaParams[hpCharset]
 	}
-	modDate := dparams[hpModDate]
-	if modDate == "" {
-		modDate = mediaParams[hpModDate]
-	}
-	if modDate != "" {
-		// mail.ParseDate rejects some RFC 822 dates, such as "01 OCT 03 04:05 GMT".
-		if p.FileModDate, err = time.Parse(time.RFC822, modDate); err != nil {
-			p.FileModDate, _ = mail.ParseDate(modDate)
+	for _, date := range []string{dparams[hpModDate], mediaParams[hpModDate]} {
+		if date != "" && p.FileModDate.IsZero() {
+			p.FileModDate = parseModDate(date)
 		}
 	}
+}
+
+// zoneOffsets replaces the North American zone names of RFC 822 with their offsets. Go parses a
+// zone name as UTC unless the local time zone uses that name.
+var zoneOffsets = strings.NewReplacer(
+	" EST", " -0500", " EDT", " -0400",
+	" CST", " -0600", " CDT", " -0500",
+	" MST", " -0700", " MDT", " -0600",
+	" PST", " -0800", " PDT", " -0700",
+)
+
+// parseModDate parses the date of a modification-date parameter. It returns the zero time if the
+// date is malformed.
+func parseModDate(date string) time.Time {
+	date = zoneOffsets.Replace(date)
+	// mail.ParseDate rejects some RFC 822 dates, such as "01 OCT 03 04:05 GMT".
+	t, err := time.Parse(time.RFC822, date)
+	if err != nil {
+		t, _ = mail.ParseDate(date)
+	}
+	return t
 }
 
 func (p *Part) readPartContent(r io.Reader, readPartErrorPolicy ReadPartErrorPolicy) ([]byte, error) {
