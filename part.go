@@ -62,6 +62,10 @@ type Part struct {
 
 	parser *Parser // Provides access to parsing options.
 
+	// convertedCharset is the charset the parser converted Content to UTF-8 from, empty if it did
+	// not convert Content.
+	convertedCharset string
+
 	randSource rand.Source // optional rand for uuid boundary generation
 
 	encoder *Encoder // provides encoding options
@@ -285,6 +289,7 @@ func (p *Part) convertFromDetectedCharset(r io.Reader, readPartErrorPolicy ReadP
 		r = reader
 		p.OrigCharset = p.Charset
 		p.Charset = cs.Charset
+		p.convertedCharset = p.Charset
 	}
 
 	return r, nil
@@ -304,6 +309,7 @@ func (p *Part) convertFromStatedCharset(r io.Reader) io.Reader {
 		// Failed to get a conversion reader.
 		p.addWarningf(ErrorCharsetConversion, "failed to get reader for charset %q: %v", p.Charset, err)
 	} else {
+		p.convertedCharset = p.Charset
 		return reader
 	}
 
@@ -318,6 +324,7 @@ func (p *Part) convertFromStatedCharset(r io.Reader) io.Reader {
 			// Failed to get a conversion reader.
 			p.addWarningf(ErrorCharsetConversion, "failed to get reader for charset %q: %v", p.Charset, err)
 		} else {
+			p.convertedCharset = p.Charset
 			return reader
 		}
 	}
@@ -451,6 +458,7 @@ func (p *Part) Clone(parent *Part) *Part {
 		Content:                 p.Content,
 		Epilogue:                p.Epilogue,
 		parser:                  p.parser,
+		convertedCharset:        p.convertedCharset,
 		encoder:                 p.encoder,
 	}
 	newPart.FirstChild = p.FirstChild.Clone(newPart)

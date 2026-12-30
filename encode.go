@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	_utf8 "unicode/utf8"
 
 	"github.com/jhillyerd/enmime/v2/internal/coding"
 	"github.com/jhillyerd/enmime/v2/internal/stringutil"
@@ -68,6 +69,8 @@ func (p *Part) encode(writer io.Writer, boundary string) error {
 			}
 			p.Content = all
 			p.ContentReader = nil
+			// The caller replaced Content, so its charset is the one the caller declared.
+			p.convertedCharset = ""
 		} else {
 			// read some data in order to check whether the content is empty
 			p.Content = make([]byte, readChunkSize)
@@ -206,7 +209,7 @@ func (p *Part) setupMIMEHeaders() transferEncoding {
 		// Build content type header.
 		param := make(map[string]string)
 		maps.Copy(param, p.ContentTypeParams)
-		setParamValue(param, hpCharset, p.Charset)
+		setParamValue(param, hpCharset, p.contentCharset())
 		setParamValue(param, hpName, fileName)
 		setParamValue(param, hpBoundary, p.Boundary)
 		if mt := mime.FormatMediaType(p.ContentType, param); mt != "" {
@@ -229,6 +232,29 @@ func (p *Part) setupMIMEHeaders() transferEncoding {
 	}
 
 	return cte
+}
+
+// contentCharset returns the charset to declare for Content.  The parser converts text to UTF-8,
+// while Charset still names the charset it was converted from.  Charset is returned if the parser
+// did not convert Content, or if the caller has replaced Charset or Content since.
+func (p *Part) contentCharset() string {
+	if p.convertedCharset == "" || p.Charset != p.convertedCharset || p.ContentReader != nil ||
+		!_utf8.Valid(p.Content) {
+		return p.Charset
+	}
+	if strings.EqualFold(p.Charset, utf8) || strings.EqualFold(p.Charset, "utf8") {
+		return p.Charset
+	}
+	if _utf8.RuneCount(p.Content) == len(p.Content) {
+		switch strings.ToLower(p.Charset) {
+		case "utf-7", "utf7", "utf-16", "utf-16be", "utf-16le", "hz-gb-2312":
+			// ASCII bytes can stand for other characters in these charsets.
+		default:
+			// Content is ASCII only, so the declared charset is still right.
+			return p.Charset
+		}
+	}
+	return utf8
 }
 
 // encodeHeader writes out a sorted list of headers.

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	"mime"
 	"net/textproto"
 	"strconv"
 	"strings"
@@ -880,6 +881,99 @@ func TestEncodeClonedPartKeepsParsedBytes(t *testing.T) {
 	}
 	if !bytes.Equal(original.Bytes(), cloned.Bytes()) {
 		t.Errorf("clone encodes differently\noriginal: %q\nclone:    %q", original.String(), cloned.String())
+	}
+}
+
+func TestEncodeParsedPartKeepsCharsetOfContentReader(t *testing.T) {
+	// The caller replaced the converted content, so the declared charset is the caller's.
+	for _, cte := range []string{"quoted-printable", "base64"} {
+		t.Run(cte, func(t *testing.T) {
+			raw := "Content-Type: text/plain; charset=utf-7\r\n\r\ncaf+AOk-\r\n"
+			p, err := enmime.ReadParts(strings.NewReader(raw))
+			require.NoError(t, err)
+			p.ContentReader = strings.NewReader("th+AOk-")
+			p.ContentTransferEncoding = cte
+
+			var buf bytes.Buffer
+			require.NoError(t, p.Encode(&buf))
+			encoded, err := enmime.ReadParts(&buf)
+			require.NoError(t, err)
+			assert.Equal(t, "utf-7", encoded.Charset)
+			assert.Equal(t, "th\u00e9", string(encoded.Content))
+		})
+	}
+}
+
+func TestEncodeParsedPartDeclaresContentCharset(t *testing.T) {
+	// The parser converts text to UTF-8, so that is the charset to declare when it is written back.
+	for _, tc := range []struct {
+		name, charset, body, want string
+		options                   []enmime.Option
+	}{
+		{name: "shift_jis", charset: "Shift_JIS", body: "\x83\x65\x83\x58\x83\x67\r\n", want: "utf-8"},
+		{name: "iso-8859-1", charset: "iso-8859-1", body: "caf\xe9\r\n", want: "utf-8"},
+		{name: "utf-7", charset: "utf-7", body: "caf+AOk-\r\n", want: "utf-8"},
+		{name: "utf-8", charset: "utf-8", body: "caf\xc3\xa9\r\n", want: "utf-8"},
+		{name: "UTF-8 in capitals", charset: "UTF-8", body: "caf\xc3\xa9\r\n", want: "UTF-8"},
+		{name: "utf8 without hyphen", charset: "utf8", body: "caf\xc3\xa9\r\n", want: "utf8"},
+		{name: "us-ascii", charset: "us-ascii", body: "cafe\r\n", want: "us-ascii"},
+		{name: "ASCII only", charset: "ISO-8859-1", body: "cafe\r\n", want: "ISO-8859-1"},
+		{name: "ASCII only in utf-7", charset: "utf-7", body: "1 +- 2\r\n", want: "utf-8"},
+		{name: "ASCII only in hz-gb-2312", charset: "hz-gb-2312", body: "a~~b\r\n", want: "utf-8"},
+		{name: "8bit in us-ascii", charset: "us-ascii", body: "caf\xe9\r\n", want: "utf-8"},
+		{name: "unknown charset", charset: "x-unknown", body: "caf\xe9\r\n", want: "x-unknown"},
+		{
+			name: "raw content", charset: "iso-8859-1", body: "caf\xe9\r\n", want: "iso-8859-1",
+			options: []enmime.Option{enmime.RawContent(true)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := "Content-Type: text/plain; charset=" + tc.charset +
+				"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + tc.body
+			p, err := enmime.NewParser(tc.options...).ReadParts(strings.NewReader(raw))
+			require.NoError(t, err)
+			content, charset := string(p.Content), p.Charset
+
+			for name, part := range map[string]*enmime.Part{"part": p, "clone": p.Clone(nil)} {
+				var buf bytes.Buffer
+				require.NoError(t, part.Encode(&buf), name)
+				encoded, err := enmime.NewParser(tc.options...).ReadParts(&buf)
+				require.NoError(t, err, name)
+				_, params, err := mime.ParseMediaType(encoded.Header.Get("Content-Type"))
+				require.NoError(t, err, name)
+				assert.Equal(t, tc.want, params["charset"], name)
+				assert.Equal(t, content, string(encoded.Content), name)
+				assert.Equal(t, charset, part.Charset, name)
+			}
+		})
+	}
+}
+
+func TestEncodeParsedPartKeepsCallerCharset(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		charset string
+		body    string
+		edit    func(p *enmime.Part)
+		want    string
+	}{
+		{"content", "iso-8859-1", "caf\xe9", func(p *enmime.Part) { p.Content = []byte("th\xe9\r\n") }, "iso-8859-1"},
+		{"charset", "iso-8859-1", "caf\xe9", func(p *enmime.Part) { p.Charset = "iso-8859-15" }, "iso-8859-15"},
+		{
+			"7bit content", "iso-2022-jp", "cafe",
+			func(p *enmime.Part) { p.Content = []byte("\x1b$B%F%9%H\x1b(B\r\n") }, "iso-2022-jp",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := enmime.ReadParts(strings.NewReader(
+				"Content-Type: text/plain; charset=" + tc.charset + "\r\n\r\n" + tc.body + "\r\n"))
+			require.NoError(t, err)
+			tc.edit(p)
+			require.NoError(t, p.Encode(io.Discard))
+			_, params, err := mime.ParseMediaType(p.Header.Get("Content-Type"))
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, params["charset"])
+		})
 	}
 }
 
