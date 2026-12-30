@@ -2281,12 +2281,15 @@ func TestEnvelopeHeaderOrderUsesMapCanonicalization(t *testing.T) {
 	if err := e.AddHeader("X-foo@bar", "value"); err != nil {
 		t.Fatal(err)
 	}
+	if err := e.AddHeader("X-Middle", "mid"); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.AddHeader("A-After", "second"); err != nil {
 		t.Fatal(err)
 	}
 
 	got := e.GetHeaderKeys()
-	want := []string{"Mime-Version", "Content-Type", "X-foo@bar", "A-After"}
+	want := []string{"Mime-Version", "Content-Type", "X-foo@bar", "X-Middle", "A-After"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("GetHeaderKeys() = %v, want %v", got, want)
 	}
@@ -2307,8 +2310,23 @@ func TestEnvelopeHeaderOrderUsesMapCanonicalization(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = e.GetHeaderKeys()
-	want = []string{"Mime-Version", "Content-Type", "A-After"}
+	want = []string{"Mime-Version", "Content-Type", "X-Middle", "A-After"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("GetHeaderKeys() after delete = %v, want %v", got, want)
+	}
+
+	// Re-add a deleted normal header to confirm the order entry was removed.
+	// GetHeaderKeys skips keys missing from the map, so deleting then re-adding is
+	// the observable check: a stale order entry would keep X-Middle before A-After.
+	if err := e.DeleteHeader("X-Middle"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddHeader("X-Middle", "mid2"); err != nil {
+		t.Fatal(err)
+	}
+	got = e.GetHeaderKeys()
+	want = []string{"Mime-Version", "Content-Type", "A-After", "X-Middle"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after delete+re-add = %v, want %v", got, want)
 	}
 }
