@@ -1744,6 +1744,114 @@ func TestRFC2047FilenameWithQuote(t *testing.T) {
 	}
 }
 
+// TestFileModDate verifies that FileModDate is read from the modification-date parameter of
+// Content-Disposition (RFC 2183), or from Content-Type if it is not there.
+func TestFileModDate(t *testing.T) {
+	tests := []struct {
+		name  string
+		ctype string
+		cd    string
+		want  time.Time
+	}{
+		{
+			"example from RFC 2183",
+			`image/jpeg`,
+			`attachment; filename=genome.jpeg; modification-date="Wed, 12 Feb 1997 16:29:51 -0500"`,
+			time.Date(1997, 2, 12, 21, 29, 51, 0, time.UTC),
+		},
+		{
+			"named zone",
+			`application/pdf`,
+			`attachment; modification-date="Tue, 02 Dec 2025 04:34:59 GMT"`,
+			time.Date(2025, 12, 2, 4, 34, 59, 0, time.UTC),
+		},
+		{
+			"two-digit year without seconds",
+			`application/pdf`,
+			`attachment; modification-date="01 Feb 03 04:05 UTC"`,
+			time.Date(2003, 2, 1, 4, 5, 0, 0, time.UTC),
+		},
+		{
+			"Content-Disposition before Content-Type",
+			`application/pdf; modification-date="01 Feb 03 04:05 UTC"`,
+			`attachment; modification-date="Tue, 02 Dec 2025 04:34:59 GMT"`,
+			time.Date(2025, 12, 2, 4, 34, 59, 0, time.UTC),
+		},
+		{
+			"only in Content-Type",
+			`application/pdf; modification-date="01 Feb 03 04:05 UTC"`,
+			`attachment`,
+			time.Date(2003, 2, 1, 4, 5, 0, 0, time.UTC),
+		},
+		{
+			"upper-case month in Content-Type",
+			`application/pdf; modification-date="01 OCT 03 04:05 GMT"`,
+			`attachment`,
+			time.Date(2003, 10, 1, 4, 5, 0, 0, time.UTC),
+		},
+		{
+			"malformed in Content-Disposition, valid in Content-Type",
+			`application/pdf; modification-date="01 Feb 03 04:05 UTC"`,
+			`attachment; modification-date="yesterday"`,
+			time.Date(2003, 2, 1, 4, 5, 0, 0, time.UTC),
+		},
+		{
+			"PST",
+			`application/pdf`,
+			`attachment; modification-date="01 Feb 03 04:05 PST"`,
+			time.Date(2003, 2, 1, 12, 5, 0, 0, time.UTC),
+		},
+		{
+			"EDT with comment in Content-Type",
+			`application/pdf; modification-date="Thu, 20 Jun 2002 09:55:06 EDT (EDT)"`,
+			`attachment`,
+			time.Date(2002, 6, 20, 13, 55, 6, 0, time.UTC),
+		},
+		{
+			"zone name in comment",
+			`application/pdf`,
+			`attachment; modification-date="Thu, 20 Jun 2002 09:55:06 GMT (formerly EDT)"`,
+			time.Date(2002, 6, 20, 9, 55, 6, 0, time.UTC),
+		},
+		{
+			"tab before zone",
+			`application/pdf`,
+			"attachment; modification-date=\"01 Feb 03 04:05\tPST\"",
+			time.Date(2003, 2, 1, 12, 5, 0, 0, time.UTC),
+		},
+		{
+			"malformed",
+			`application/pdf`,
+			`attachment; modification-date="yesterday"`,
+			time.Time{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := strings.NewReader("Content-Type: " + tc.ctype + "\r\nContent-Disposition: " +
+				tc.cd + "\r\n\r\nbody")
+			root, err := enmime.ReadParts(r)
+			require.NoError(t, err)
+			assert.WithinDuration(t, tc.want, root.FileModDate, 0)
+		})
+	}
+}
+
+// TestFileModDateRoundTrip verifies that the date written by Part.Encode is read back.
+func TestFileModDateRoundTrip(t *testing.T) {
+	p := enmime.NewPart("application/zip")
+	p.Content = []byte("body")
+	p.Disposition = "attachment"
+	p.FileName = "stuff.zip"
+	p.FileModDate = time.Date(2003, 2, 1, 4, 5, 0, 0, time.UTC)
+
+	b := &strings.Builder{}
+	require.NoError(t, p.Encode(b))
+	root, err := enmime.ReadParts(strings.NewReader(b.String()))
+	require.NoError(t, err)
+	assert.WithinDuration(t, p.FileModDate, root.FileModDate, 0)
+}
+
 // TestFilenameQuotedPairs verifies the FileName of a parameter value that needs RFC 2047
 // encoding to pass through the media type parser: the quoted-pair escapes of raw 8bit text are
 // removed, as Go's mime package removes them, while the text of an encoded word is literal and
