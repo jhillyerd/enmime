@@ -55,11 +55,15 @@ func (p *Part) encode(writer io.Writer, boundary string) error {
 		p.Header = make(textproto.MIMEHeader)
 	}
 	if p.ContentReader != nil {
-		// When a forced CTE is set to something other than base64, we need the full content
-		// in memory to use the standard encode path (not the streaming base64 path).
-		if forced := p.resolveForcedCTE(); forced != teRaw && forced != teBase64 {
+		// When a forced CTE is set to something other than base64, or the content is a
+		// `message` type, which does not allow base64, we need the full content in memory to
+		// use the standard encode path (not the streaming base64 path).
+		forced := p.resolveForcedCTE()
+		isMessage := strings.HasPrefix(strings.ToLower(p.ContentType), "message/")
+		if forced != teBase64 && (forced != teRaw || isMessage) {
 			all, err := io.ReadAll(p.ContentReader)
-			if err != nil {
+			// io.ReadAll only treats an unwrapped io.EOF as success.
+			if err != nil && !errors.Is(err, io.EOF) {
 				return err
 			}
 			p.Content = all
