@@ -2268,6 +2268,50 @@ func TestEnvelopeSetHeaderEmptyValueDoesNotRecordOrder(t *testing.T) {
 	}
 }
 
+func TestEnvelopeGetHeaderKeysUsesRootOrderForSharedRootHeader(t *testing.T) {
+	// Two envelopes built from the same root share the root header map. A mutation
+	// through one envelope updates Root.headerOrder but not the other envelope's
+	// cloned headerOrder; GetHeaderKeys must read the root's current order so the
+	// other envelope does not return a stale ordering.
+	raw := "Subject: Hello\r\n" +
+		"From: sender@example.com\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	root, err := enmime.ReadParts(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e1, err := enmime.EnvelopeFromPart(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2, err := enmime.EnvelopeFromPart(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Delete+re-add moves the key to the end in Root.headerOrder. e1's cloned
+	// headerOrder still has the key at its original position, so this fails if
+	// GetHeaderKeys reads e1.headerOrder instead of Root.headerOrder.
+	if err := e2.DeleteHeader("From"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e2.AddHeader("From", "sender2@example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"Subject", "Mime-Version", "Content-Type", "From"}
+	if got := e1.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() on sibling envelope = %v, want %v", got, want)
+	}
+	// The mutating envelope and parsed/root-backed envelopes keep the same root order.
+	if got := e2.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() on mutating envelope = %v, want %v", got, want)
+	}
+}
+
 func TestEnvelopeHeaderOrderUsesMapCanonicalization(t *testing.T) {
 	raw := "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nbody\r\n"
 	e, err := enmime.ReadEnvelope(strings.NewReader(raw))

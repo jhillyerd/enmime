@@ -1,7 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
-*.golden -text
-*.raw    -text
+*.golden -text whitespace=-trailing-space
+*.raw    -text whitespace=-trailing-space
 
 # Custom for Visual Studio
 *.cs     diff=csharp
