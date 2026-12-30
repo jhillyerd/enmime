@@ -237,7 +237,9 @@ var zoneOffsets = strings.NewReplacer(
 // parseModDate parses the date of a modification-date parameter. It returns the zero time if the
 // date is malformed.
 func parseModDate(date string) time.Time {
-	date = zoneOffsets.Replace(date)
+	// Drop a trailing comment, such as "(PST)", and replace tabs with spaces.
+	date, _, _ = strings.Cut(date, "(")
+	date = zoneOffsets.Replace(strings.Join(strings.Fields(date), " "))
 	// mail.ParseDate rejects some RFC 822 dates, such as "01 OCT 03 04:05 GMT".
 	t, err := time.Parse(time.RFC822, date)
 	if err != nil {

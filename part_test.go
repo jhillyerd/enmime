@@ -1808,6 +1808,18 @@ func TestFileModDate(t *testing.T) {
 			time.Date(2002, 6, 20, 13, 55, 6, 0, time.UTC),
 		},
 		{
+			"zone name in comment",
+			`application/pdf`,
+			`attachment; modification-date="Thu, 20 Jun 2002 09:55:06 GMT (formerly EDT)"`,
+			time.Date(2002, 6, 20, 9, 55, 6, 0, time.UTC),
+		},
+		{
+			"tab before zone",
+			`application/pdf`,
+			"attachment; modification-date=\"01 Feb 03 04:05\tPST\"",
+			time.Date(2003, 2, 1, 12, 5, 0, 0, time.UTC),
+		},
+		{
 			"malformed",
 			`application/pdf`,
 			`attachment; modification-date="yesterday"`,
