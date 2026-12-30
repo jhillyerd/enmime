@@ -217,7 +217,16 @@ func assembleRFC2231Params(ctype string) string {
 			removals[seg.partIdx] = true
 		}
 
-		utf8Val, err := coding.ConvertToUTF8String(charset, rawBytes)
+		var utf8Val string
+		var err error
+		if !charsetFound && !slices.ContainsFunc(segs, func(s segment) bool { return s.encoded }) &&
+			_utf8.Valid(rawBytes) {
+			// Plain segments carry no charset: keep raw UTF-8 instead of decoding it as the
+			// default us-ascii, which maps to Windows-1252.
+			utf8Val = string(rawBytes)
+		} else {
+			utf8Val, err = coding.ConvertToUTF8String(charset, rawBytes)
+		}
 		if err != nil {
 			// Unknown or bogus charset: preserve the percent-encoded value as a plain quoted
 			// parameter rather than silently dropping it.

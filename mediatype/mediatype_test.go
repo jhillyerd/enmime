@@ -1126,6 +1126,18 @@ func TestAssembleRFC2231Params(t *testing.T) {
 			mtype:  "attachment",
 			params: map[string]string{"filename": `C:\temp\file.txt`},
 		},
+		{
+			label:  "single plain segment with raw UTF-8 and leading space",
+			input:  `attachment; filename*0= café.pdf`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "café.pdf"},
+		},
+		{
+			label:  "plain continuation segments with raw UTF-8",
+			input:  `attachment; filename*0="caf"; filename*1="é.txt"`,
+			mtype:  "attachment",
+			params: map[string]string{"filename": "café.txt"},
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.label, func(t *testing.T) {
