@@ -337,21 +337,21 @@ func ExampleEnvelope_Send() {
 	// MAIL FROM:<forwarder@inbucket.org>
 	// RCPT TO:<greg@inbucket.com>
 	// DATA
-	// Content-Type: multipart/mixed; boundary=Enmime-Test-100
-	// Date: Thu, 18 Oct 2012 22:48:39 -0700
 	// From: Forwarded By <forwarder@inbucket.org>
-	// Message-Id: <07B7061D-2676-487E-942E-C341CE4D13DC@makita.skynet>
-	// Mime-Version: 1.0
 	// Subject: Attachment
+	// Date: Thu, 18 Oct 2012 22:48:39 -0700
+	// Message-Id: <07B7061D-2676-487E-942E-C341CE4D13DC@makita.skynet>
 	// To: Original Recipient <greg@inbucket.com>
+	// Mime-Version: 1.0
+	// Content-Type: multipart/mixed; boundary=Enmime-Test-100
 	//
 	// --Enmime-Test-100
 	// Content-Type: text/plain; charset=us-ascii
 	//
 	// A text section
 	// --Enmime-Test-100
-	// Content-Disposition: attachment; filename=test.html
 	// Content-Type: text/html; charset=utf-8; name=test.html
+	// Content-Disposition: attachment; filename=test.html
 	//
 	// <html>
 	// --Enmime-Test-100--

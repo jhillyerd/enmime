@@ -25,20 +25,39 @@ type Envelope struct {
 	Inlines     []*Part // All parts having a Content-Disposition of inline
 	// All non-text parts that were not placed in Attachments or Inlines, such as multipart/related
 	// content.
-	OtherParts []*Part
-	Errors     []*Error              // Errors encountered while parsing
-	header     *textproto.MIMEHeader // Header from original message
+	OtherParts  []*Part
+	Errors      []*Error              // Errors encountered while parsing
+	header      *textproto.MIMEHeader // Header from original message
+	headerOrder []string              // original header key order, first-seen canonical keys
 }
 
 // GetHeaderKeys returns a list of header keys seen in this message. Get
-// individual headers with `GetHeader(name)`
+// individual headers with `GetHeader(name)`. The keys are returned in the
+// order they appeared in the original message when available.
 func (e *Envelope) GetHeaderKeys() (headers []string) {
 	if e.header == nil {
 		return
 	}
-	for key := range *e.header {
-		headers = append(headers, key)
+	order := e.headerOrder
+	if e.Root != nil && e.header == &e.Root.Header {
+		order = e.Root.headerOrder
 	}
+	seen := make(map[string]struct{}, len(*e.header))
+	for _, key := range order {
+		if _, ok := (*e.header)[key]; ok {
+			headers = append(headers, key)
+			seen[key] = struct{}{}
+		}
+	}
+	// Append any keys present in the map but missing from the recorded order.
+	var extra []string
+	for key := range *e.header {
+		if _, ok := seen[key]; !ok {
+			extra = append(extra, key)
+		}
+	}
+	sort.Strings(extra)
+	headers = append(headers, extra...)
 	return headers
 }
 
@@ -66,6 +85,51 @@ func (e *Envelope) GetHeaderValues(name string) []string {
 	return values
 }
 
+func appendHeaderKey(order []string, key string) []string {
+	for _, k := range order {
+		if k == key {
+			// Key already tracked: keep its existing position. Return a clone so
+			// the caller never shares a backing array with the input slice,
+			// which could otherwise be corrupted by a later append/remove.
+			out := make([]string, len(order))
+			copy(out, order)
+			return out
+		}
+	}
+	// Append to a fresh slice so we never overwrite a caller's backing array.
+	out := make([]string, len(order), len(order)+1)
+	copy(out, order)
+	return append(out, key)
+}
+
+func removeHeaderKeyOrder(order []string, key string) []string {
+	// Build a fresh slice so removal never mutates a caller's backing array,
+	// which could otherwise corrupt shared/cloned order slices.
+	out := make([]string, 0, len(order))
+	for _, k := range order {
+		if k != key {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func (e *Envelope) noteHeaderKey(name string) {
+	key := textproto.CanonicalMIMEHeaderKey(name)
+	e.headerOrder = appendHeaderKey(e.headerOrder, key)
+	if e.Root != nil && e.header == &e.Root.Header {
+		e.Root.headerOrder = appendHeaderKey(e.Root.headerOrder, key)
+	}
+}
+
+func (e *Envelope) removeHeaderKey(name string) {
+	key := textproto.CanonicalMIMEHeaderKey(name)
+	e.headerOrder = removeHeaderKeyOrder(e.headerOrder, key)
+	if e.Root != nil && e.header == &e.Root.Header {
+		e.Root.headerOrder = removeHeaderKeyOrder(e.Root.headerOrder, key)
+	}
+}
+
 // SetHeader sets given header name to the given value.
 // If the header exists already, all existing values are replaced.
 func (e *Envelope) SetHeader(name string, value []string) error {
@@ -73,12 +137,18 @@ func (e *Envelope) SetHeader(name string, value []string) error {
 		return errors.New("provide non-empty header name")
 	}
 
+	wrote := false
 	for i, v := range value {
 		if i == 0 {
 			e.header.Set(name, mime.BEncoding.Encode("utf-8", v))
+			wrote = true
 			continue
 		}
 		e.header.Add(name, mime.BEncoding.Encode("utf-8", v))
+		wrote = true
+	}
+	if wrote {
+		e.noteHeaderKey(name)
 	}
 	return nil
 }
@@ -91,6 +161,7 @@ func (e *Envelope) AddHeader(name string, value string) error {
 	}
 
 	e.header.Add(name, mime.BEncoding.Encode("utf-8", value))
+	e.noteHeaderKey(name)
 	return nil
 }
 
@@ -101,6 +172,7 @@ func (e *Envelope) DeleteHeader(name string) error {
 	}
 
 	e.header.Del(name)
+	e.removeHeaderKey(name)
 	return nil
 }
 
@@ -148,10 +220,12 @@ func (e *Envelope) SetAddressHeader(name string, addrs []*mail.Address) error {
 	}
 	if count == 0 {
 		e.header.Del(name)
+		e.removeHeaderKey(name)
 		return nil
 	}
 
 	e.header.Set(name, buf.String())
+	e.noteHeaderKey(name)
 	return nil
 }
 
@@ -258,8 +332,10 @@ func (e *Envelope) Clone() *Envelope {
 
 	// The envelope header is normally the root part's header, keep it that way.
 	header := e.header
+	headerOrder := slices.Clone(e.headerOrder)
 	if e.Root != nil && header == &e.Root.Header {
 		header = &root.Header
+		headerOrder = slices.Clone(root.headerOrder)
 	}
 
 	return &Envelope{
@@ -271,6 +347,7 @@ func (e *Envelope) Clone() *Envelope {
 		OtherParts:  cloneList(e.OtherParts),
 		Errors:      slices.Clone(e.Errors),
 		header:      header,
+		headerOrder: headerOrder,
 	}
 }
 
@@ -314,8 +391,9 @@ func EnvelopeFromPart(root *Part) (*Envelope, error) {
 // EnvelopeFromPart is the same as EnvelopeFromPart, but respects parser configurations.
 func (p Parser) EnvelopeFromPart(root *Part) (*Envelope, error) {
 	e := &Envelope{
-		Root:   root,
-		header: &root.Header,
+		Root:        root,
+		header:      &root.Header,
+		headerOrder: slices.Clone(root.headerOrder),
 	}
 
 	if detectMultipartMessage(root, p.multipartWOBoundaryAsSinglePart) {

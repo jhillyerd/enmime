@@ -453,7 +453,7 @@ func TestReadHeader(t *testing.T) {
 			r := bufio.NewReader(strings.NewReader(prefix + tt.input + suffix))
 
 			p := &Part{}
-			header, err := readHeader(r, p)
+			header, _, err := readHeader(r, p)
 			if err != nil {
 				t.Fatal(err)
 			}

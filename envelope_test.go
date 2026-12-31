@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/mail"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -2077,4 +2078,422 @@ func TestEnvelopeSetAddressHeaderSendRoundTrip(t *testing.T) {
 	}
 
 	test.DiffGolden(t, sender.msg, "testdata", "encode", "envelope-set-address-header-send.golden")
+}
+
+func TestEnvelopeGetHeaderKeysPreservesOrder(t *testing.T) {
+	// Intentionally non-alphabetical order.
+	raw := "X-Z-Last: z\r\n" +
+		"Subject: Hello\r\n" +
+		"From: sender@example.com\r\n" +
+		"To: rcpt@example.com\r\n" +
+		"X-A-First: a\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"X-Z-Last",
+		"Subject",
+		"From",
+		"To",
+		"X-A-First",
+		"Mime-Version",
+		"Content-Type",
+	}
+	got := e.GetHeaderKeys()
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() order = %v, want %v", got, want)
+	}
+}
+
+func TestEnvelopeEncodePreservesHeaderOrder(t *testing.T) {
+	raw := "X-Z-Last: z\r\n" +
+		"Subject: Hello\r\n" +
+		"From: sender@example.com\r\n" +
+		"To: rcpt@example.com\r\n" +
+		"X-A-First: a\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	encoded := b.String()
+
+	// Headers should appear in original order (before the blank line).
+	headerSection := encoded
+	if idx := strings.Index(encoded, "\r\n\r\n"); idx >= 0 {
+		headerSection = encoded[:idx]
+	}
+	wantOrder := []string{
+		"X-Z-Last:",
+		"Subject:",
+		"From:",
+		"To:",
+		"X-A-First:",
+		"Mime-Version:",
+		"Content-Type:",
+	}
+	last := -1
+	for _, name := range wantOrder {
+		pos := strings.Index(headerSection, name)
+		if pos < 0 {
+			t.Fatalf("encoded header missing %q\n%s", name, encoded)
+		}
+		if pos <= last {
+			t.Fatalf("header %q out of order in encoded message\n%s", name, encoded)
+		}
+		last = pos
+	}
+}
+
+func TestEnvelopeHeaderOrderDuplicateAndMixedCase(t *testing.T) {
+	raw := "X-First: one\r\n" +
+		"Received: by a.example; Tue, 1 Jan 2019 00:00:00 +0000\r\n" +
+		"subject: hello\r\n" +
+		"RECEIVED: by b.example; Tue, 1 Jan 2019 00:01:00 +0000\r\n" +
+		"X-Last: two\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Duplicate header keys should appear once, in first-seen position.
+	got := e.GetHeaderKeys()
+	want := []string{"X-First", "Received", "Subject", "X-Last", "Mime-Version", "Content-Type"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() order = %v, want %v", got, want)
+	}
+
+	values := e.GetHeaderValues("Received")
+	if len(values) != 2 {
+		t.Fatalf("Received value count = %d, want 2; values=%v", len(values), values)
+	}
+	if !strings.Contains(values[0], "a.example") || !strings.Contains(values[1], "b.example") {
+		t.Fatalf("Received values not preserved in order: %v", values)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	encoded := b.String()
+	xFirst := strings.Index(encoded, "X-First:")
+	recvA := strings.Index(encoded, "Received: by a.example")
+	recvB := strings.Index(encoded, "Received: by b.example")
+	subject := strings.Index(encoded, "Subject:")
+	xLast := strings.Index(encoded, "X-Last:")
+	if xFirst < 0 || recvA <= xFirst || recvB <= recvA || subject <= recvB || xLast <= subject {
+		t.Fatalf("encoded header order not preserved:\n%s", encoded)
+	}
+}
+
+func TestEnvelopeSetHeaderEmptyValueDoesNotRecordOrder(t *testing.T) {
+	// Start from a parsed envelope with known header order.
+	raw := "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nbody\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := e.GetHeaderKeys()
+
+	// Nil/empty update on a missing key is a no-op and must not record the key.
+	if err := e.SetHeader("X-Late", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetHeader("X-Also-Late", []string{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.GetHeaderKeys(); !slices.Equal(got, base) {
+		t.Fatalf("GetHeaderKeys() after empty SetHeader = %v, want %v", got, base)
+	}
+
+	if err := e.SetHeader("X-Earlier", []string{"first"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetHeader("X-Late", []string{"second"}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := append(append([]string{}, base...), "X-Earlier", "X-Late")
+	if got := e.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() = %v, want %v", got, want)
+	}
+
+	// Empty update on an existing key must not change its value or position.
+	if err := e.SetHeader("X-Earlier", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.GetHeader("X-Earlier"); got != "first" {
+		t.Fatalf("GetHeader(X-Earlier) = %q, want %q", got, "first")
+	}
+	if got := e.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after no-op update = %v, want %v", got, want)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	encoded := b.String()
+	xEarlier := strings.Index(encoded, "X-Earlier:")
+	xLate := strings.Index(encoded, "X-Late:")
+	if xEarlier < 0 || xLate < 0 || xEarlier > xLate {
+		t.Fatalf("expected X-Earlier before X-Late in encoded message:\n%s", encoded)
+	}
+}
+
+func TestEnvelopeGetHeaderKeysUsesRootOrderForSharedRootHeader(t *testing.T) {
+	// Two envelopes built from the same root share the root header map. A mutation
+	// through one envelope updates Root.headerOrder but not the other envelope's
+	// cloned headerOrder; GetHeaderKeys must read the root's current order so the
+	// other envelope does not return a stale ordering.
+	raw := "Subject: Hello\r\n" +
+		"From: sender@example.com\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	root, err := enmime.ReadParts(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e1, err := enmime.EnvelopeFromPart(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2, err := enmime.EnvelopeFromPart(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Delete+re-add moves the key to the end in Root.headerOrder. e1's cloned
+	// headerOrder still has the key at its original position, so this fails if
+	// GetHeaderKeys reads e1.headerOrder instead of Root.headerOrder.
+	if err := e2.DeleteHeader("From"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e2.AddHeader("From", "sender2@example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"Subject", "Mime-Version", "Content-Type", "From"}
+	if got := e1.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() on sibling envelope = %v, want %v", got, want)
+	}
+	// The mutating envelope and parsed/root-backed envelopes keep the same root order.
+	if got := e2.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() on mutating envelope = %v, want %v", got, want)
+	}
+}
+
+func TestEnvelopeHeaderOrderUsesMapCanonicalization(t *testing.T) {
+	raw := "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nbody\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// "X-foo@bar" contains '@', where net/textproto and email canonicalization diverge:
+	// stdlib keeps it unchanged, while the internal email canonicalizer upper-cases after '-'.
+	// Order tracking must use the same canonicalization as the header map mutation.
+	if err := e.AddHeader("X-foo@bar", "value"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddHeader("X-Middle", "mid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddHeader("A-After", "second"); err != nil {
+		t.Fatal(err)
+	}
+
+	got := e.GetHeaderKeys()
+	want := []string{"Mime-Version", "Content-Type", "X-foo@bar", "X-Middle", "A-After"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() = %v, want %v", got, want)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	encoded := b.String()
+	xPos := strings.Index(encoded, "X-foo@bar:")
+	aPos := strings.Index(encoded, "A-After:")
+	if xPos < 0 || aPos < 0 || xPos > aPos {
+		t.Fatalf("expected X-foo@bar before A-After in encoded message:\n%s", encoded)
+	}
+
+	// Removal must also match the same canonicalization rule.
+	if err := e.DeleteHeader("X-foo@bar"); err != nil {
+		t.Fatal(err)
+	}
+	got = e.GetHeaderKeys()
+	want = []string{"Mime-Version", "Content-Type", "X-Middle", "A-After"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after delete = %v, want %v", got, want)
+	}
+
+	// Re-add a deleted normal header to confirm the order entry was removed.
+	// GetHeaderKeys skips keys missing from the map, so deleting then re-adding is
+	// the observable check: a stale order entry would keep X-Middle before A-After.
+	if err := e.DeleteHeader("X-Middle"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddHeader("X-Middle", "mid2"); err != nil {
+		t.Fatal(err)
+	}
+	got = e.GetHeaderKeys()
+	want = []string{"Mime-Version", "Content-Type", "A-After", "X-Middle"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after delete+re-add = %v, want %v", got, want)
+	}
+}
+
+func TestEnvelopeDeleteHeaderRegression(t *testing.T) {
+	raw := "X-First: first\r\n" +
+		"X-Middle: middle\r\n" +
+		"X-Last: last\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Deleting a middle header must remove it from the key list and keep the
+	// remaining order intact.
+	if err := e.DeleteHeader("X-Middle"); err != nil {
+		t.Fatal(err)
+	}
+	got := e.GetHeaderKeys()
+	want := []string{"X-First", "X-Last", "Mime-Version", "Content-Type"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after delete = %v, want %v", got, want)
+	}
+	if v := e.GetHeader("X-Middle"); v != "" {
+		t.Fatalf("deleted header still readable: %q", v)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "X-Middle:") {
+		t.Fatalf("deleted header still encoded:\n%s", b.String())
+	}
+
+	// Re-adding a deleted header must append it to the end, not its old slot.
+	if err := e.AddHeader("X-Middle", "middle2"); err != nil {
+		t.Fatal(err)
+	}
+	got = e.GetHeaderKeys()
+	want = []string{"X-First", "X-Last", "Mime-Version", "Content-Type", "X-Middle"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after re-add = %v, want %v", got, want)
+	}
+
+	// Deleting a missing header is a no-op and must not alter order.
+	before := slices.Clone(e.GetHeaderKeys())
+	if err := e.DeleteHeader("X-Does-Not-Exist"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.GetHeaderKeys(); !slices.Equal(got, before) {
+		t.Fatalf("order changed after deleting missing header: got %v want %v", got, before)
+	}
+
+	// Deleting every remaining custom header leaves only the standard ones.
+	for _, h := range []string{"X-First", "X-Last", "X-Middle"} {
+		if err := e.DeleteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got = e.GetHeaderKeys()
+	want = []string{"Mime-Version", "Content-Type"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after deleting all custom = %v, want %v", got, want)
+	}
+}
+
+func TestEnvelopeDeleteHeaderRegressionCloneAndSibling(t *testing.T) {
+	raw := "X-First: first\r\n" +
+		"X-Middle: middle\r\n" +
+		"X-Last: last\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+
+	// Sibling envelopes sharing a root must observe deletions through the root order.
+	root, err := enmime.ReadParts(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e1, err := enmime.EnvelopeFromPart(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2, err := enmime.EnvelopeFromPart(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e2.DeleteHeader("X-Middle"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"X-First", "X-Last", "Mime-Version", "Content-Type"}
+	if got := e1.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("sibling GetHeaderKeys() after delete = %v, want %v", got, want)
+	}
+	if got := e2.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("mutating envelope GetHeaderKeys() after delete = %v, want %v", got, want)
+	}
+
+	// A clone must not be corrupted by deletions on the original (slice aliasing).
+	clone := e1.Clone()
+	before := slices.Clone(clone.GetHeaderKeys())
+	if err := e1.DeleteHeader("X-First"); err != nil {
+		t.Fatal(err)
+	}
+	if got := clone.GetHeaderKeys(); !slices.Equal(got, before) {
+		t.Fatalf("clone order changed after original delete: got %v want %v", got, before)
+	}
+	if got := e1.GetHeaderKeys(); slices.Contains(got, "X-First") {
+		t.Fatalf("original still contains deleted header: %v", got)
+	}
+
+	// Deleting every header must leave no stale entries and encode cleanly.
+	for _, h := range []string{"X-First", "X-Last", "X-Middle"} {
+		if err := clone.DeleteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := clone.GetHeaderKeys()
+	want = []string{"Mime-Version", "Content-Type"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("clone GetHeaderKeys() after deleting all custom = %v, want %v", got, want)
+	}
+	var b strings.Builder
+	if err := clone.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "X-First:") || strings.Contains(b.String(), "X-Middle:") || strings.Contains(b.String(), "X-Last:") {
+		t.Fatalf("deleted headers still encoded:\n%s", b.String())
+	}
 }
