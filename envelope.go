@@ -88,14 +88,24 @@ func (e *Envelope) GetHeaderValues(name string) []string {
 func appendHeaderKey(order []string, key string) []string {
 	for _, k := range order {
 		if k == key {
-			return order
+			// Key already tracked: keep its existing position. Return a clone so
+			// the caller never shares a backing array with the input slice,
+			// which could otherwise be corrupted by a later append/remove.
+			out := make([]string, len(order))
+			copy(out, order)
+			return out
 		}
 	}
-	return append(order, key)
+	// Append to a fresh slice so we never overwrite a caller's backing array.
+	out := make([]string, len(order), len(order)+1)
+	copy(out, order)
+	return append(out, key)
 }
 
 func removeHeaderKeyOrder(order []string, key string) []string {
-	out := order[:0]
+	// Build a fresh slice so removal never mutates a caller's backing array,
+	// which could otherwise corrupt shared/cloned order slices.
+	out := make([]string, 0, len(order))
 	for _, k := range order {
 		if k != key {
 			out = append(out, k)

@@ -2364,3 +2364,136 @@ func TestEnvelopeHeaderOrderUsesMapCanonicalization(t *testing.T) {
 		t.Fatalf("GetHeaderKeys() after delete+re-add = %v, want %v", got, want)
 	}
 }
+
+func TestEnvelopeDeleteHeaderRegression(t *testing.T) {
+	raw := "X-First: first\r\n" +
+		"X-Middle: middle\r\n" +
+		"X-Last: last\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+	e, err := enmime.ReadEnvelope(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Deleting a middle header must remove it from the key list and keep the
+	// remaining order intact.
+	if err := e.DeleteHeader("X-Middle"); err != nil {
+		t.Fatal(err)
+	}
+	got := e.GetHeaderKeys()
+	want := []string{"X-First", "X-Last", "Mime-Version", "Content-Type"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after delete = %v, want %v", got, want)
+	}
+	if v := e.GetHeader("X-Middle"); v != "" {
+		t.Fatalf("deleted header still readable: %q", v)
+	}
+
+	var b strings.Builder
+	if err := e.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "X-Middle:") {
+		t.Fatalf("deleted header still encoded:\n%s", b.String())
+	}
+
+	// Re-adding a deleted header must append it to the end, not its old slot.
+	if err := e.AddHeader("X-Middle", "middle2"); err != nil {
+		t.Fatal(err)
+	}
+	got = e.GetHeaderKeys()
+	want = []string{"X-First", "X-Last", "Mime-Version", "Content-Type", "X-Middle"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after re-add = %v, want %v", got, want)
+	}
+
+	// Deleting a missing header is a no-op and must not alter order.
+	before := slices.Clone(e.GetHeaderKeys())
+	if err := e.DeleteHeader("X-Does-Not-Exist"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.GetHeaderKeys(); !slices.Equal(got, before) {
+		t.Fatalf("order changed after deleting missing header: got %v want %v", got, before)
+	}
+
+	// Deleting every remaining custom header leaves only the standard ones.
+	for _, h := range []string{"X-First", "X-Last", "X-Middle"} {
+		if err := e.DeleteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got = e.GetHeaderKeys()
+	want = []string{"Mime-Version", "Content-Type"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("GetHeaderKeys() after deleting all custom = %v, want %v", got, want)
+	}
+}
+
+func TestEnvelopeDeleteHeaderRegressionCloneAndSibling(t *testing.T) {
+	raw := "X-First: first\r\n" +
+		"X-Middle: middle\r\n" +
+		"X-Last: last\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"body\r\n"
+
+	// Sibling envelopes sharing a root must observe deletions through the root order.
+	root, err := enmime.ReadParts(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e1, err := enmime.EnvelopeFromPart(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2, err := enmime.EnvelopeFromPart(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e2.DeleteHeader("X-Middle"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"X-First", "X-Last", "Mime-Version", "Content-Type"}
+	if got := e1.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("sibling GetHeaderKeys() after delete = %v, want %v", got, want)
+	}
+	if got := e2.GetHeaderKeys(); !slices.Equal(got, want) {
+		t.Fatalf("mutating envelope GetHeaderKeys() after delete = %v, want %v", got, want)
+	}
+
+	// A clone must not be corrupted by deletions on the original (slice aliasing).
+	clone := e1.Clone()
+	before := slices.Clone(clone.GetHeaderKeys())
+	if err := e1.DeleteHeader("X-First"); err != nil {
+		t.Fatal(err)
+	}
+	if got := clone.GetHeaderKeys(); !slices.Equal(got, before) {
+		t.Fatalf("clone order changed after original delete: got %v want %v", got, before)
+	}
+	if got := e1.GetHeaderKeys(); slices.Contains(got, "X-First") {
+		t.Fatalf("original still contains deleted header: %v", got)
+	}
+
+	// Deleting every header must leave no stale entries and encode cleanly.
+	for _, h := range []string{"X-First", "X-Last", "X-Middle"} {
+		if err := clone.DeleteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := clone.GetHeaderKeys()
+	want = []string{"Mime-Version", "Content-Type"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("clone GetHeaderKeys() after deleting all custom = %v, want %v", got, want)
+	}
+	var b strings.Builder
+	if err := clone.Root.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "X-First:") || strings.Contains(b.String(), "X-Middle:") || strings.Contains(b.String(), "X-Last:") {
+		t.Fatalf("deleted headers still encoded:\n%s", b.String())
+	}
+}
