@@ -384,6 +384,39 @@ func TestBuilderBCCAddrs(t *testing.T) {
 	}
 }
 
+func TestBuilderAddressNameWithBackslash(t *testing.T) {
+	want := `DOMAIN\José`
+	root, err := enmime.Builder().
+		From(want, "from@example.com").
+		To(want, "to@example.com").
+		CC(want, "cc@example.com").
+		ReplyTo(want, "reply@example.com").
+		Subject("test").
+		Text([]byte("test")).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &bytes.Buffer{}
+	if err := root.Encode(b); err != nil {
+		t.Fatal(err)
+	}
+	e, err := enmime.ReadEnvelope(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, header := range []string{"From", "To", "Cc", "Reply-To"} {
+		addrs, err := e.AddressList(header)
+		if err != nil {
+			t.Errorf("%s: %v", header, err)
+			continue
+		}
+		if len(addrs) != 1 || addrs[0].Name != want {
+			t.Errorf("%s: got %v, want name %q", header, addrs, want)
+		}
+	}
+}
+
 func TestBuilderReplyTo(t *testing.T) {
 	a := enmime.Builder().ReplyTo("name", "same")
 	b := enmime.Builder().ReplyTo("name", "same")

@@ -1949,6 +1949,24 @@ func TestEnvelopeSetAddressHeaderASCIIName(t *testing.T) {
 	}
 }
 
+func TestEnvelopeSetAddressHeaderNameWithBackslash(t *testing.T) {
+	e, err := enmime.ReadEnvelope(strings.NewReader("From: a@example.com\r\n\r\ntest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `DOMAIN\José`
+	if err := e.SetAddressHeader("To", []*mail.Address{{Name: want, Address: "to@example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	addrs, err := e.AddressList("To")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(addrs) != 1 || addrs[0].Name != want {
+		t.Errorf("Got %v, want name %q", addrs, want)
+	}
+}
+
 func TestEnvelopeSetAddressHeaderPreEncodedName(t *testing.T) {
 	e, err := enmime.ReadEnvelope(strings.NewReader("From: old@example.com\n\nBody\n"))
 	if err != nil {

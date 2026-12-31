@@ -12,6 +12,7 @@ import (
 
 	"github.com/inbucket/html2text"
 	"github.com/jhillyerd/enmime/v2/internal/coding"
+	"github.com/jhillyerd/enmime/v2/internal/stringutil"
 	inttp "github.com/jhillyerd/enmime/v2/internal/textproto"
 	"github.com/pkg/errors"
 )
@@ -156,14 +157,14 @@ func (e *Envelope) SetAddressHeader(name string, addrs []*mail.Address) error {
 }
 
 // formatAddress renders a single address for an address header.  A Name holding non-ASCII bytes is
-// emitted as an RFC 2047 encoded-word ahead of the addr-spec, which is what mail.Address.String
+// emitted as an RFC 2047 encoded-word ahead of the addr-spec, which is what FormatAddress
 // does; a Name that is plain ASCII is written verbatim when it is a legal RFC 5322 phrase, so the
-// common case reads Bob <bob@example.com>.  Names that are neither are quoted by String.
+// common case reads Bob <bob@example.com>.  Names that are neither are quoted by FormatAddress.
 func formatAddress(addr *mail.Address) string {
 	if addr.Name != "" && !addressNameNeedsEncoding(addr.Name) && addressNameIsPhrase(addr.Name) {
 		return addr.Name + " " + (&mail.Address{Address: addr.Address}).String()
 	}
-	return addr.String()
+	return stringutil.FormatAddress(*addr)
 }
 
 // addressNameNeedsEncoding reports whether name cannot be written on the wire as-is, either because

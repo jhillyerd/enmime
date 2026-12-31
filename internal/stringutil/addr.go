@@ -2,6 +2,7 @@ package stringutil
 
 import (
 	"bytes"
+	"mime"
 	"net/mail"
 	"strings"
 )
@@ -16,9 +17,21 @@ func JoinAddress(addrs []mail.Address) string {
 		if i > 0 {
 			_, _ = buf.WriteString(", ")
 		}
-		_, _ = buf.WriteString(a.String())
+		_, _ = buf.WriteString(FormatAddress(a))
 	}
 	return buf.String()
+}
+
+// FormatAddress formats an address like mail.Address.String, except that a name holding a backslash
+// is never Q-encoded.  String leaves the backslash as is in the encoded-word, where RFC 2047 section
+// 5.3 does not allow it, and mail.ParseAddress then fails to read the address.  Such a name is
+// base64 encoded instead, as String does for the other special characters.
+func FormatAddress(a mail.Address) string {
+	s := a.String()
+	if strings.HasPrefix(s, "=?utf-8?q?") && strings.Contains(a.Name, `\`) {
+		return mime.BEncoding.Encode("utf-8", a.Name) + " " + (&mail.Address{Address: a.Address}).String()
+	}
+	return s
 }
 
 // EnsureCommaDelimitedAddresses is used by AddressList to ensure that address lists are properly
