@@ -12,10 +12,20 @@ import (
 // This is a modified version of the stock func that better handles the characters
 // we must support in email, instead of just HTTP.
 func (r *Reader) ReadEmailMIMEHeader() (MIMEHeader, error) {
-	return readEmailMIMEHeader(r, math.MaxInt64)
+	return readEmailMIMEHeader(r, math.MaxInt64, nil)
 }
 
-func readEmailMIMEHeader(r *Reader, lim int64) (MIMEHeader, error) {
+// ReadEmailMIMEHeaderOrdered is like ReadEmailMIMEHeader, but also returns the canonical header
+// keys in the order they first appeared in the input.
+func (r *Reader) ReadEmailMIMEHeaderOrdered() (MIMEHeader, []string, error) {
+	var order []string
+	h, err := readEmailMIMEHeader(r, math.MaxInt64, &order)
+	return h, order, err
+}
+
+// readEmailMIMEHeader parses a header block.  When order is not nil, each key is appended to it
+// the first time it is seen.
+func readEmailMIMEHeader(r *Reader, lim int64, order *[]string) (MIMEHeader, error) {
 	// Avoid lots of small slice allocations later by allocating one
 	// large one ahead of time which we'll cut up into smaller
 	// slices. If this isn't big enough later, we allocate small ones.
@@ -69,6 +79,9 @@ func readEmailMIMEHeader(r *Reader, lim int64) (MIMEHeader, error) {
 
 		vv := m[key]
 		if vv == nil {
+			if order != nil {
+				*order = append(*order, key)
+			}
 			lim -= int64(len(key))
 			lim -= 100 // map entry overhead
 		}
