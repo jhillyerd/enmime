@@ -428,6 +428,10 @@ func TestFixUnEscapedQuotes(t *testing.T) {
 			input: `multipart/mixed; boundary="aaa;bbb;ccc"`, // `;` inside quoted text, should ignore it
 			want:  `multipart/mixed; boundary="aaa;bbb;ccc"`,
 		},
+		{
+			input: `text/plain; name="foo\\"bar"`,
+			want:  `text/plain; name="foo\\\"bar"`,
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.input, func(t *testing.T) {

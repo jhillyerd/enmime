@@ -940,13 +940,12 @@ func fixUnescapedQuotes(hvalue string) string {
 				// We are inside of a quoted string, so lets escape this guy if it isn't already escaped.
 				if !escaped {
 					sb.WriteByte('\\')
-					escaped = false
 				}
+				escaped = false
 				sb.WriteByte(param[strIdx])
 			case '\\':
-				// Something is getting escaped, a quote is the only char that needs
-				// this, so lets assume the following char is a double-quote.
-				escaped = true
+				// Toggle so an escaped backslash does not suppress escaping a following quote.
+				escaped = !escaped
 				sb.WriteByte('\\')
 			default:
 				escaped = false
