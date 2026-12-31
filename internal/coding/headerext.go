@@ -134,43 +134,22 @@ func rfc2047Recurse(s string) (string, error) {
 	return val, nil
 }
 
-// fixRFC2047String removes the following characters from charset and encoding segments of an
-// RFC2047 string: '\n', '\r' and ' '
+// rfc2047Word matches an encoded word that may have whitespace inside it.  A word that is never
+// terminated runs to the end of the string.
+var rfc2047Word = regexp.MustCompile(
+	`(?s)=\?[^?=]*\?[\r\n ]*[bBqQ][\r\n ]*\?.*?(\?[\r\n ]*=|$)`)
+
+// rfc2047Whitespace removes the characters that must not appear inside an encoded word.
+var rfc2047Whitespace = strings.NewReplacer("\n", "", "\r", "", " ", "")
+
+// fixRFC2047String removes the following characters from the encoded words of an RFC2047
+// string: '\n', '\r' and ' '.  The text around the encoded words is left alone, and so are encoded
+// words that can already be decoded.
 func fixRFC2047String(s string) string {
-	inString := false
-	isWithinTerminatingEqualSigns := false
-	questionMarkCount := 0
-	sb := &strings.Builder{}
-	for _, v := range s {
-		switch v {
-		case '=':
-			if questionMarkCount == 3 {
-				inString = false
-			} else {
-				isWithinTerminatingEqualSigns = true
-			}
-			sb.WriteRune(v)
-
-		case '?':
-			if isWithinTerminatingEqualSigns {
-				inString = true
-			} else {
-				questionMarkCount++
-			}
-			isWithinTerminatingEqualSigns = false
-			sb.WriteRune(v)
-
-		case '\n', '\r', ' ':
-			if !inString {
-				sb.WriteRune(v)
-			}
-			isWithinTerminatingEqualSigns = false
-
-		default:
-			isWithinTerminatingEqualSigns = false
-			sb.WriteRune(v)
+	return rfc2047Word.ReplaceAllStringFunc(s, func(word string) string {
+		if DecodeExtHeader(word) != word {
+			return word
 		}
-	}
-
-	return sb.String()
+		return rfc2047Whitespace.Replace(word)
+	})
 }
