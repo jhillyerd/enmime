@@ -244,7 +244,7 @@ var encodings = map[string]struct {
 	"iso-2022-cn":         {encoding.Replacement, "replacement"},
 	"iso-2022-cn-ext":     {encoding.Replacement, "replacement"},
 	"utf-16be":            {unicode.UTF16(unicode.BigEndian, unicode.IgnoreBOM), "utf-16be"},
-	"utf-16":              {unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM), "utf-16le"},
+	"utf-16":              {unicode.UTF16(unicode.LittleEndian, unicode.UseBOM), "utf-16le"},
 	"utf-16le":            {unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM), "utf-16le"},
 	"x-user-defined":      {charmap.XUserDefined, "x-user-defined"},
 	"iso646-us":           {charmap.Windows1252, "windows-1252"}, // ISO646 isn't us-ascii but 1991 version is.
