@@ -126,6 +126,19 @@ func (p *Part) appendChild(lastChild *Part, child *Part) *Part {
 	return newTail
 }
 
+// Minimize releases the decoded bytes stored on this part and every part below it. Headers,
+// content type, disposition, file name, and the rest of the part metadata are kept. Safe to call
+// on nil. Calling it again does nothing.
+func (p *Part) Minimize() {
+	if p == nil {
+		return
+	}
+	p.Content = nil
+	for child := p.FirstChild; child != nil; child = child.NextSibling {
+		child.Minimize()
+	}
+}
+
 // DeleteChild removes child from this part's list of children, relinking the sibling chain
 // around it. It clears the Parent and NextSibling pointers on the removed child so it becomes a
 // standalone part. Children that followed child in the chain stay attached to this part. Safe to
