@@ -9,7 +9,7 @@ require (
 	github.com/inbucket/html2text v1.0.0
 	github.com/pkg/errors v0.9.1
 	github.com/stretchr/testify v1.11.1
-	golang.org/x/text v0.37.0
+	golang.org/x/text v0.39.0
 )
 
 require (
