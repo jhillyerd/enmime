@@ -355,6 +355,16 @@ func (p Parser) EnvelopeFromPart(root *Part) (*Envelope, error) {
 	return e, nil
 }
 
+// Minimize releases the decoded bytes stored on every part after parsing. Text, HTML, headers,
+// and part metadata are kept, so the envelope can be serialized without carrying the raw content.
+// Safe to call on nil. Calling it again does nothing.
+func (e *Envelope) Minimize() {
+	if e == nil || e.Root == nil {
+		return
+	}
+	e.Root.Minimize()
+}
+
 // GatherNestedErrors gathers errors from the entire part tree (including the root) and adds them to the Envelope.
 func (e *Envelope) GatherNestedErrors() error {
 	// Copy part errors from all nested/child/sibling parts into Envelope.

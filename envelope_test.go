@@ -16,6 +16,79 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMinimizeReleasesDecodedContent(t *testing.T) {
+	msg := strings.NewReader("" +
+		"From: sender@example.com\r\n" +
+		"To: reader@example.com\r\n" +
+		"Subject: Minimize\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/mixed; boundary=BOUND\r\n" +
+		"\r\n" +
+		"--BOUND\r\n" +
+		"Content-Type: multipart/alternative; boundary=ALT\r\n" +
+		"\r\n" +
+		"--ALT\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" +
+		"plain body\r\n" +
+		"--ALT\r\n" +
+		"Content-Type: text/html; charset=utf-8\r\n" +
+		"\r\n" +
+		"<p>html body</p>\r\n" +
+		"--ALT--\r\n" +
+		"--BOUND\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"Content-Disposition: attachment; filename=\"note.txt\"\r\n" +
+		"\r\n" +
+		"attachment bytes\r\n" +
+		"--BOUND\r\n" +
+		"Content-Type: image/png\r\n" +
+		"Content-Disposition: inline; filename=\"pixel.png\"\r\n" +
+		"Content-ID: <pixel>\r\n" +
+		"\r\n" +
+		"inline bytes\r\n" +
+		"--BOUND--\r\n")
+	e, err := enmime.ReadEnvelope(msg)
+	require.NoError(t, err)
+	require.NotEmpty(t, e.Text)
+	require.NotEmpty(t, e.HTML)
+	require.Len(t, e.Attachments, 1)
+	require.NotEmpty(t, e.Attachments[0].Content)
+	require.NotEmpty(t, e.Inlines)
+
+	text, html := e.Text, e.HTML
+	fileName := e.Attachments[0].FileName
+	contentID := e.Inlines[0].ContentID
+	e.Minimize()
+
+	assert.Equal(t, text, e.Text)
+	assert.Equal(t, html, e.HTML)
+	assert.Equal(t, "Minimize", e.GetHeader("Subject"))
+	assert.Equal(t, fileName, e.Attachments[0].FileName)
+	assert.Equal(t, "attachment", e.Attachments[0].Disposition)
+	assert.Equal(t, contentID, e.Inlines[0].ContentID)
+	e.Root.DepthMatchAll(func(p *enmime.Part) bool {
+		assert.Nil(t, p.Content, p.ContentType)
+		return false
+	})
+
+	e.Minimize()
+	assert.Equal(t, text, e.Text)
+}
+
+func TestPartMinimizeIsNilSafe(t *testing.T) {
+	var p *enmime.Part
+	p.Minimize()
+
+	p = enmime.NewPart("text/plain")
+	p.Content = []byte("kept until minimized")
+	p.FileName = "note.txt"
+	p.Minimize()
+	assert.Nil(t, p.Content)
+	assert.Equal(t, "note.txt", p.FileName)
+	assert.Equal(t, "text/plain", p.ContentType)
+}
+
 func TestParseHeaderOnly(t *testing.T) {
 	want := ""
 
