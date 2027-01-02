@@ -466,7 +466,7 @@ func ReadParts(r io.Reader) (*Part, error) {
 
 // ReadParts reads a MIME document from the provided reader and parses it into tree of Part objects.
 func (p Parser) ReadParts(r io.Reader) (*Part, error) {
-	br := bufio.NewReader(r)
+	br := skipUTF8BOM(bufio.NewReader(r))
 	root := &Part{PartID: "0", parser: &p}
 
 	// Read header; top-level default CT is text/plain us-ascii according to RFC 822.
@@ -494,6 +494,32 @@ func (p Parser) ReadParts(r io.Reader) (*Part, error) {
 	}
 	return root, nil
 }
+
+// skipUTF8BOM discards a UTF-8 byte order mark at the start of br.  A BOM before the first header
+// line would otherwise become part of the first header's name, causing that header to be reported
+// as malformed and dropped.
+//
+// Peeking at a short input consumes any read error returned with it.  An io.EOF is reported again
+// by the next read, but other errors are not, so they are replayed after the peeked bytes.
+func skipUTF8BOM(br *bufio.Reader) *bufio.Reader {
+	bom := []byte("\xef\xbb\xbf")
+	buf, err := br.Peek(len(bom))
+	switch {
+	case err == nil:
+		if bytes.Equal(buf, bom) {
+			_, _ = br.Discard(len(bom))
+		}
+	case err != io.EOF:
+		buf = bytes.Clone(buf)
+		return bufio.NewReader(io.MultiReader(bytes.NewReader(buf), errorReader{err}))
+	}
+	return br
+}
+
+// errorReader returns err from every Read.
+type errorReader struct{ err error }
+
+func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
 // TooManyPartsError is returned by ReadParts and ReadEnvelope when a message contains more MIME
 // parts than permitted by the MaxMIMEParts option.  Parsing is aborted when the limit is reached,

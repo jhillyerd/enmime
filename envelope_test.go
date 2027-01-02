@@ -2,7 +2,9 @@ package enmime_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"net/mail"
 	"sort"
 	"strings"
@@ -2077,4 +2079,74 @@ func TestEnvelopeSetAddressHeaderSendRoundTrip(t *testing.T) {
 	}
 
 	test.DiffGolden(t, sender.msg, "testdata", "encode", "envelope-set-address-header-send.golden")
+}
+
+func TestReadEnvelopeUTF8BOM(t *testing.T) {
+	const bom = "\xef\xbb\xbf"
+	const msg = "From: a@b.com\r\nSubject: hi\r\nContent-Type: text/plain\r\n\r\nbody"
+
+	for _, tc := range []struct{ name, in string }{
+		{"plain", msg},
+		{"bom", bom + msg},
+		{"bom lf", bom + strings.ReplaceAll(msg, "\r\n", "\n")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, err := enmime.ReadEnvelope(strings.NewReader(tc.in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := e.GetHeader("From"), "a@b.com"; got != want {
+				t.Errorf("From = %q, want %q", got, want)
+			}
+			if got, want := e.GetHeader("Subject"), "hi"; got != want {
+				t.Errorf("Subject = %q, want %q", got, want)
+			}
+			if got, want := e.Text, "body"; got != want {
+				t.Errorf("Text = %q, want %q", got, want)
+			}
+			if len(e.Errors) != 0 {
+				t.Errorf("Errors = %v, want none", e.Errors)
+			}
+		})
+	}
+}
+
+// shortReadErrReader returns its data together with err on the first Read, then io.EOF.
+type shortReadErrReader struct {
+	data string
+	err  error
+	done bool
+}
+
+func (r *shortReadErrReader) Read(p []byte) (int, error) {
+	if r.done {
+		return 0, io.EOF
+	}
+	r.done = true
+	return copy(p, r.data), r.err
+}
+
+// TestReadEnvelopeUTF8BOMProbeKeepsReadError checks that looking for a byte order mark does not
+// swallow a read error returned with fewer than three bytes.
+func TestReadEnvelopeUTF8BOMProbeKeepsReadError(t *testing.T) {
+	for _, data := range []string{"\n", "\nX"} {
+		t.Run(fmt.Sprintf("%q", data), func(t *testing.T) {
+			r := &shortReadErrReader{data: data, err: io.ErrUnexpectedEOF}
+			_, err := enmime.ReadEnvelope(r)
+			if !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Errorf("err = %v, want %v", err, io.ErrUnexpectedEOF)
+			}
+		})
+	}
+
+	t.Run("short input ending in EOF", func(t *testing.T) {
+		r := &shortReadErrReader{data: "\nX", err: io.EOF}
+		e, err := enmime.ReadEnvelope(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := e.Text, "X"; got != want {
+			t.Errorf("Text = %q, want %q", got, want)
+		}
+	})
 }
